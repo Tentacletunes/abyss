@@ -37,8 +37,9 @@ Turning a value shows it big over the picture for a moment. The left knobs do th
 | ALGORITHM | filter cutoff, on every page |
 | PRESETS | turn through the sounds: 14 factory presets, then your saved ones (each loads as you land on it, with its own living scene) |
 | MASTER | output level |
-| HOME | next page, round all twenty |
-| EDIT / ENV | FILTER / ENVELOPE |
+| HOME | next page, round all nineteen |
+| EDIT | FILTER → MIDI (the settings page, outside the round) |
+| ENV | ENVELOPE |
 | LFO | LFO 1 → LFO 2 → RANDOM → ENV MOD |
 | SAVE | PRESETS page (SAVE breathes): K1 picks USER 1–10, press SAVE again to store the current sound |
 | FX | DRIVE → DELAY 1 → DELAY 2 → DELAYS → REVERB → FX CHAIN |
@@ -73,7 +74,7 @@ to erase, any other button keeps everything) · **REC** the boot log.
 | 17 | ENV MOD | TARGET | AMOUNT (±) | VELOCITY | – |
 | 18 | VOICE | VOICES (MONO, 2–4) | SPREAD | GLIDE | – |
 | 19 | OUTPUT | STEREO WIDTH | – | – | – |
-| 20 | MIDI | MIDI CH | BEND | CLOCK (sync on/off) | CC OUT |
+| EDIT ×2 | MIDI | MIDI CH | BEND | CLOCK (sync on/off) | CC OUT |
 
 REVERB (from NYMA): a big modulated space after the voice; SIZE all the way up FREEZEs it (what is in it rings on);
 SHIMMER feeds its tail back an octave up. FX CHAIN ORDER puts DRIVE, the DELAYS and the REVERB in any of the six

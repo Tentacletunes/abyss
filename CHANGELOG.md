@@ -11,7 +11,7 @@
   REVERB MIX as a modulation target. Every factory preset in a big reverb (75-95 % mix, longer and shimmering
   on DARK AMBIENT, GHOST CHOIR and FM BELLS).
 - Every parameter on its own MIDI CC; CC OUT (MIDI page) sends knob turns over USB. MIDI CH, BEND, CLOCK moved to
-  the new MIDI page.
+  the new MIDI page, outside the page round: EDIT twice (FILTER, then MIDI).
 - Saving fades the sound out and in around the flash erase (a soft dip, no click).
 - SAVE held at power-on: erase the memory (user sounds, last sound, MIDI settings) after a second SAVE.
 

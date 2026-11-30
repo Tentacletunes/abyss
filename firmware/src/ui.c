@@ -26,7 +26,7 @@
 /* One topic a page, four parameters on K1..K4. HOME steps through the pages, SELECT turns through them; the left
  * knobs keep one job each everywhere: SELECT the page, ALGORITHM the filter, PRESETS (Milestone 5) the presets */
 enum { PG_OSC1, PG_OSC2, PG_OSC3, PG_NOISE, PG_CROSS, PG_FILTER, PG_ENV, PG_DRIVE, PG_DLY1, PG_DLY2, PG_DLYS, PG_REVERB, PG_CHAIN,
-       PG_LFO1, PG_LFO2, PG_RAND, PG_ENVMOD, PG_VOICE, PG_OUT, PG_MIDI, PG_PRESET, PG_COUNT };
+       PG_LFO1, PG_LFO2, PG_RAND, PG_ENVMOD, PG_VOICE, PG_OUT, PG_PRESET, PG_MIDI, PG_COUNT };   /* (MIDI: outside the round, EDIT) */
 #define PG_CYCLE PG_PRESET                /* HOME and SELECT go round the pages before this one */
 typedef struct {
     const char *tag;                      /* the page's name, top right */
@@ -269,7 +269,7 @@ static void button(uint32_t b)
     switch (b) {
     case BT_HOME: page_go(ui.page + 1u >= PG_CYCLE ? 0u : ui.page + 1u); break;   /* the next page, round */
     case BT_ENV: page_go(PG_ENV); break;
-    case BT_EDIT: page_go(PG_FILTER); break;
+    case BT_EDIT: page_go(ui.page == PG_FILTER ? PG_MIDI : PG_FILTER); break;   /* FILTER -> MIDI (settings) */
     case BT_LFO:                                   /* LFO 1 -> LFO 2 -> RANDOM -> ENV MOD */
         page_go(ui.page == PG_LFO1 ? PG_LFO2 : ui.page == PG_LFO2 ? PG_RAND : ui.page == PG_RAND ? PG_ENVMOD : PG_LFO1);
         break;
@@ -527,7 +527,7 @@ static void ui_leds(void)
 {
     static const uint8_t PAGE_BTN[PG_COUNT] = {BT_HOME, BT_HOME, BT_HOME, BT_HOME, BT_HOME, BT_EDIT, BT_ENV,
                                                BT_FX, BT_FX, BT_FX, BT_FX, BT_FX, BT_FX, BT_LFO, BT_LFO, BT_LFO, BT_LFO,
-                                               BT_HOME, BT_HOME, BT_HOME, BT_SAVE};
+                                               BT_HOME, BT_HOME, BT_SAVE, BT_EDIT};
     uint32_t i;
     for (i = 0; i < 14u; i++) {
         uint32_t m = LED_DIM;
