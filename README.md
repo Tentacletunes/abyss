@@ -19,7 +19,7 @@
 
 ## About
 
-**Version 1.0.1** — up to four voices with spread and glide, MIDI clock sync for the LFOs and delays, TRS and USB
+**Version 1.1** — new neon screens (a live picture on every page, a living scene for every preset), a big REVERB with FREEZE and SHIMMER, the effects in any order, every parameter on its own MIDI CC with CC OUT; up to four voices with spread and glide, MIDI clock sync for the LFOs and delays, TRS and USB
 MIDI (CCs, pitch bend, program change, sustain, velocity), stereo WIDTH, the envelope as a modulator, the last sound
 remembered over a power-off; three oscillators with FM, cross mod, ring mod, hard sync and CHAOS; six noise types;
 filter (LP/BP/HP), envelope, two LFOs and a random sample-and-hold; six drive types; two PT2399-style feedback
@@ -27,26 +27,30 @@ delays. 14 factory sounds and 10 user slots.
 
 ## Controls
 
-Every page is one topic with four parameters on **K1–K4** (shown two by two: K1 K2 above, K3 K4 below). The left
-knobs do the same job on every page.
+Every page is one topic: its live picture on the left, its four values on **K1–K4** on the right (each with a bar).
+Turning a value shows it big over the picture for a moment. The left knobs do the same job on every page.
 
 | Control | Does |
 |---|---|
-| K1–K4 | the page's four parameters (turning one makes it the big value) |
+| K1–K4 | the page's four parameters (turning one shows it big) |
 | SELECT | turn through the pages |
 | ALGORITHM | filter cutoff, on every page |
-| PRESETS | turn through the sounds: 14 factory presets, then your saved ones (each loads as you land on it) |
+| PRESETS | turn through the sounds: 14 factory presets, then your saved ones (each loads as you land on it, with its own living scene) |
 | MASTER | output level |
-| HOME | next page, round all seventeen |
+| HOME | next page, round all twenty |
 | EDIT / ENV | FILTER / ENVELOPE |
 | LFO | LFO 1 → LFO 2 → RANDOM → ENV MOD |
-| SAVE | PRESETS page: K1 picks USER 1–10, press SAVE again to store the current sound |
-| FX | DRIVE → DELAY 1 → DELAY 2 → DELAYS |
-| GLO | performance mode: the current value huge |
+| SAVE | PRESETS page (SAVE breathes): K1 picks USER 1–10, press SAVE again to store the current sound |
+| FX | DRIVE → DELAY 1 → DELAY 2 → DELAYS → REVERB → FX CHAIN |
+| GLO | performance mode: the value last turned stays big over its picture |
 | PLAY | DRONE on/off (lit while on) |
 | REC | TAP: held, plays the current note |
-| OCT− / OCT+ | octave (both: reset); both held at power-on: update mode after a 3 s countdown |
+| OCT− / OCT+ | octave (both: reset) |
 | Keys | MONO: last note priority; VOICES 2–4: chords; MIDI from the TRS jack and USB (see below) |
+
+Buttons with a job glow; the one whose pages are shown is lit. Held while switching on: **OCT− + OCT+** update mode
+after a 3 s countdown · **SAVE** erase the memory (user sounds, the last sound, the MIDI settings; press SAVE again
+to erase, any other button keeps everything) · **REC** the boot log.
 
 | # | Page | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|---|
@@ -61,12 +65,19 @@ knobs do the same job on every page.
 | 9 | DELAY 1 | TIME | FEEDBACK | WOBBLE | PAN |
 | 10 | DELAY 2 | TIME | FEEDBACK | WOBBLE | PAN |
 | 11 | DELAYS | WET/DRY | X-FEEDBACK | TONE | ROUTING |
-| 12 | LFO 1 | RATE | DEPTH | WAVE | TARGET |
-| 13 | LFO 2 | RATE | DEPTH | WAVE | TARGET |
-| 14 | RANDOM | RATE | DEPTH | SMOOTH | TARGET |
-| 15 | ENV MOD | TARGET | AMOUNT (±) | VELOCITY | – |
-| 16 | VOICE | VOICES (MONO, 2–4) | SPREAD | GLIDE | – |
-| 17 | OUTPUT | STEREO WIDTH | MIDI CH | BEND | CLOCK (sync on/off) |
+| 12 | REVERB | SIZE (0.8 s … 60 s, FREEZE) | TONE | MOD | MIX |
+| 13 | FX CHAIN | ORDER (any of 6) | SHIMMER | – | – |
+| 14 | LFO 1 | RATE | DEPTH | WAVE | TARGET |
+| 15 | LFO 2 | RATE | DEPTH | WAVE | TARGET |
+| 16 | RANDOM | RATE | DEPTH | SMOOTH | TARGET |
+| 17 | ENV MOD | TARGET | AMOUNT (±) | VELOCITY | – |
+| 18 | VOICE | VOICES (MONO, 2–4) | SPREAD | GLIDE | – |
+| 19 | OUTPUT | STEREO WIDTH | – | – | – |
+| 20 | MIDI | MIDI CH | BEND | CLOCK (sync on/off) | CC OUT |
+
+REVERB (from NYMA): a big modulated space after the voice; SIZE all the way up FREEZEs it (what is in it rings on);
+SHIMMER feeds its tail back an octave up. FX CHAIN ORDER puts DRIVE, the DELAYS and the REVERB in any of the six
+orders (DRV>DLY>REV is 1.0's sound). REVERB MIX is also an LFO / RANDOM / ENV MOD target.
 
 STEREO WIDTH: 0 % mono, 50 % as the delay pans place it, 100 % wider (the sides boosted plus a 10 ms Haas
 offset). ENV MOD sends the envelope to any modulation target, positive or inverted; VELOCITY 0 % = every note
@@ -90,21 +101,31 @@ TRS MIDI IN (type A) and USB-MIDI, both at once. MIDI CH: OMNI or 1–16.
 | Pitch bend | ± BEND semitones (0–24, default 2) |
 | Program change 0–13 | factory preset 1–14; 14+ your saved sounds in list order |
 | Clock, START | tempo for CLOCK sync; START restarts the LFOs |
-| CC 1 | LFO 1 depth |
-| CC 5 | glide |
 | CC 16–19 | the current page's K1–K4 |
 | CC 64 | sustain |
-| CC 70 / 71 / 72 / 73 / 74 | drive / resonance / release / attack / cutoff |
-| CC 91 | delay wet/dry |
 | CC 120, 123 | all sound / notes off |
+
+Every parameter also has its own CC. With **CC OUT** on (MIDI page) turning a knob sends it (on MIDI CH, OMNI: 1),
+so a DAW can record the moves.
+
+| CC | Parameter | CC | Parameter | CC | Parameter |
+|---|---|---|---|---|---|
+| 1 | LFO 1 depth | 46–48 | LFO 1 rate, wave, target | 83 | ENV > filter |
+| 5 | glide | 49–52 | LFO 2 rate, depth, wave, target | 84 | filter type |
+| 20–23 | OSC 1 freq, wave, level, sub | 53–56 | RANDOM rate, depth, smooth, target | 85, 86 | decay, sustain |
+| 24–27 | OSC 2 tune, wave, level, detune | 57–59 | ENV MOD target, amount, velocity | 87–89 | drive type, tone, mix |
+| 28–31 | OSC 3 tune, wave, level, PW | 60–62 | voices, spread, width | 91 | delay wet/dry |
+| 70–74 | drive, resonance, release, attack, cutoff | 75–78 | noise level, type, chaos, mix | 102–105 | DELAY 1 time, feedback, wobble, pan |
+| 79–82 | FM, X-mod, ring, sync | 110–112 | X-feedback, delay tone, routing | 106–109 | DELAY 2 time, feedback, wobble, pan |
+| 113–118 | REVERB size, tone, mod, mix, shimmer, FX order | | | | |
 
 ## Presets
 
 Factory: 1 INDUSTRIAL DRONE · 2 METALLIC MACHINE · 3 BROKEN OSC · 4 FEEDBACK STORM · 5 DARK AMBIENT ·
 6 DIGITAL COLLAPSE · 7 NOISE BURST · 8 RADIO INT · 9 SUBHARMONIC · 10 CHAOTIC MACHINE · 11 GHOST CHOIR (4 voices) ·
 12 ACID TUNNEL (glide) · 13 BROKEN CHORDS (3 voices) · 14 FM BELLS (4 voices).
-Power-on brings back the sound last chosen (the preset as stored, not unsaved edits) and the MIDI CH / BEND / CLOCK
-settings (records appended to a sector at 0xF3000, written 3 s after a change). A sound changed since it loaded shows EDITED. User slots live in flash (two alternating
+Power-on brings back the sound last chosen (the preset as stored, not unsaved edits) and the MIDI CH / BEND / CLOCK /
+CC OUT settings (records appended to a sector at 0xF3000, written 3 s after a change). A sound changed since it loaded shows EDITED. User slots live in flash (two alternating
 4 KiB sectors at 0xF0000, so a power cut during a save loses only that save); a save silences the audio for
 ~20 ms while the sector erases. The factory sounds use the drive and delays.
 
@@ -137,4 +158,4 @@ the boot log.
 
 ## Licence
 
-GPL-3.0-only (it uses Felucca's build tools and update loader). felucca-bsp files keep MPL-2.0; Inter Tight is OFL.
+GPL-3.0-only (it uses Felucca's build tools and update loader). felucca-bsp files keep MPL-2.0; the fonts (Rajdhani, Inter Tight) are OFL.

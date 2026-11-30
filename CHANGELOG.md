@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1
+- New screens: magenta and cyan on black (Rajdhani). Every page has a live picture on the left (wire mountains and
+  a sun for the oscillators, a sphere of static for NOISE, the OSC 1 x OSC 2 figure for CROSS, the filter's own
+  curve, the envelope, the drive's curve, echo tunnels, reverb rings, LFO ribbons, the voices, a goniometer, a MIDI
+  socket) and its four values on the right with bars. A value turned is shown big over its picture; GLO keeps it.
+- Every preset has its own living scene that moves with the sound (PRESETS page and knob).
+- An intro at power-on with the keys' light sweep; buttons with a job glow, SAVE breathes on the PRESETS page.
+- REVERB (from NYMA): 0.8 s to 60 s, FREEZE, MOD, TONE, SHIMMER. FX CHAIN: drive, delays and reverb in any order.
+  REVERB MIX as a modulation target.
+- Every parameter on its own MIDI CC; CC OUT (MIDI page) sends knob turns over USB. MIDI CH, BEND, CLOCK moved to
+  the new MIDI page.
+- Saving fades the sound out and in around the flash erase (a soft dip, no click).
+- SAVE held at power-on: erase the memory (user sounds, last sound, MIDI settings) after a second SAVE.
+
 ## 1.0.1
 - Update mode by hand: hold OCT− and OCT+ at power-on through a 3 s countdown (for the rescue tool, backups).
 - The install handshake as current felucca-bsp answers it: M-VAVE's updater sees `FM-1_130`, Felucca's and the

@@ -38,6 +38,9 @@ Your user sounds (USER 1–10), the last sound chosen and the MIDI settings stay
 | Stuck in update mode, the installer can't reach it | Run the rescue (below). |
 | It starts, but behaves oddly | Hold **REC** while switching on: the boot log (below). Send a photo. |
 
+**Erase ABYSS's memory:** hold **SAVE** while switching on, then press SAVE again (any other button keeps
+everything). Your user sounds, the last sound and the MIDI settings are erased; ABYSS starts on preset 1.
+
 **Update mode by hand:** switch off, hold **OCT−** and **OCT+** together, switch on, and keep them held through
 the 3 s countdown until the screen goes black. Any installer or the rescue tool can reach it then. Let go during
 the countdown and ABYSS starts as usual.
