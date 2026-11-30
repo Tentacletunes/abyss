@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- The home page (OSC 1) shows the scene of the sound that is playing (it always showed preset 1's).
+
 ## 1.1
 - New screens: magenta and cyan on black (Rajdhani). Every page has a live picture on the left (wire mountains and
   a sun for the oscillators, a sphere of static for NOISE, the OSC 1 x OSC 2 figure for CROSS, the filter's own

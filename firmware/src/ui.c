@@ -791,7 +791,7 @@ static void art_page(uint32_t pg, const rect_t *r, uint32_t t, int32_t lvl)
 {
     gfx_clip(r->x, r->y, r->x + r->w, r->y + r->h);
     switch (pg) {
-    case PG_OSC1: art_mount(r, t, lvl, ab.p[P_WAVE1]); break;
+    case PG_OSC1: scene_draw(pr_entry(ui.pr_cur), r, t, lvl); break;   /* home: the sound's own scene */
     case PG_OSC2: art_mount(r, t, lvl, ab.p[P_WAVE2]); break;
     case PG_OSC3: art_mount(r, t, lvl, ab.p[P_WAVE3]); break;
     case PG_NOISE: art_sphere(r, t, lvl, (uint32_t)ab.p[P_NTYPE], ab.p[P_NOISE]); break;
