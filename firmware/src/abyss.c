@@ -22,6 +22,7 @@
 #include "fm1_irq.h"
 #include "fm1_guard.h"
 #include "fm1_timer.h"
+#define FM1_LED_MID_N 12u                    /* a button that has a job: the glow and a steady mid level (NYMA's) */
 #include "fm1_input.h"
 #include "fm1_adc.h"
 #include "fm1_lcd_hw.h"
@@ -339,10 +340,6 @@ static void status(void)
 static void splash(void)
 {
     gfx_fill(0, 0, 240, 240, C_BG);
-    gfx_text((240 - gfx_text_w(&F_BIG, "ABYSS")) / 2, 82, &F_BIG, "ABYSS", C_INK);
-    gfx_text((240 - gfx_text_w(&F_LABEL, "EXPERIMENTAL NOISE SYNTHESIZER")) / 2, 140, &F_LABEL,
-             "EXPERIMENTAL NOISE SYNTHESIZER", C_DIM);
-    gfx_fill(104, 168, 32, 3, C_ACC);
     gfx_text((240 - gfx_text_w(&F_LABEL, ABYSS_BUILD)) / 2, 214, &F_LABEL, ABYSS_BUILD, C_RULE);   /* which build */
     gfx_flush_rows(0, 240);
 }
@@ -509,6 +506,24 @@ static void app_main(void)
     {
         blog_flush();
         show_boot_log();
+    }
+    {                                          /* the intro (any button: skip); the keys' light runs over them
+                                                * twice (felucca-bsp's sweep): as the spikes rise, as the name settles */
+        uint32_t t0 = fm1_ms, held = fm1_in.buttons, second = 0;
+        fm1_led_anim_start(0);
+        while (fm1_ms - t0 < 2600u) {
+            fm1_wdt_feed();
+            if (fm1_in.buttons & ~held)
+                break;
+            held &= fm1_in.buttons;
+            if (!second && fm1_ms - t0 >= 1400u) {
+                second = 1;
+                fm1_led_anim_start(1);
+            }
+            vis_intro(fm1_ms - t0, ABYSS_BUILD);
+            gfx_flush_rows(0, 240);
+        }
+        fm1_led_anim_stop();                   /* (the UI's lights from here: ui_leds) */
     }
     {                                          /* what the scan settled on meanwhile is not a turn, nor a press */
         uint32_t i, rel;

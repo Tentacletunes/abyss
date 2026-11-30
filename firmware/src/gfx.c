@@ -174,3 +174,112 @@ static void gfx_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t t, 
         if (e2 <= dx) { err += dx; y0 += sy; }
     }
 }
+
+/* ---------------------------------------------------------------- line art (v1.1: the neon screens) --- */
+/* blended pixels, 1 px lines clipped to a rectangle, ellipses, trails (fade), glitch slices, scanlines */
+static int32_t gfx_cx0, gfx_cy0, gfx_cx1 = (int32_t)W, gfx_cy1 = (int32_t)H;   /* the clip rectangle */
+static void gfx_clip(int32_t x0, int32_t y0, int32_t x1, int32_t y1) { gfx_cx0 = x0; gfx_cy0 = y0; gfx_cx1 = x1; gfx_cy1 = y1; }
+static void gfx_noclip(void) { gfx_clip(0, 0, (int32_t)W, (int32_t)H); }
+
+static inline void gfx_pix(int32_t x, int32_t y, uint16_t c, uint32_t a)   /* a: 0..15 */
+{
+    if (x >= gfx_cx0 && x < gfx_cx1 && y >= gfx_cy0 && y < gfx_cy1 && a)
+        gfx_blend(&fb[(uint32_t)y * W + (uint32_t)x], c, a > 15u ? 15u : a);
+}
+
+static void gfx_aline(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c, uint32_t a)
+{
+    int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
+    int32_t sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy, e2, n = 0;
+    if (x0 < -600 || x0 > 840 || y0 < -600 || y0 > 840 || x1 < -600 || x1 > 840 || y1 < -600 || y1 > 840)
+        return;
+    for (;;) {
+        gfx_pix(x0, y0, c, a);
+        if ((x0 == x1 && y0 == y1) || ++n > 1500)
+            break;
+        e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+/* a neon line: a faint halo either side of a bright core */
+static void gfx_glow(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint16_t c, uint32_t a)
+{
+    int32_t vert = (x1 > x0 ? x1 - x0 : x0 - x1) < (y1 > y0 ? y1 - y0 : y0 - y1);
+    uint32_t h = a / 4u;
+    if (vert) {
+        gfx_aline(x0 - 1, y0, x1 - 1, y1, c, h);
+        gfx_aline(x0 + 1, y0, x1 + 1, y1, c, h);
+    } else {
+        gfx_aline(x0, y0 - 1, x1, y1 - 1, c, h);
+        gfx_aline(x0, y0 + 1, x1, y1 + 1, c, h);
+    }
+    gfx_aline(x0, y0, x1, y1, c, a);
+}
+
+/* an ellipse (rx, ry) around (cx, cy) in n segments (a power of two), rotated by rot (1024 = a turn) */
+static void gfx_ellipse(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint32_t n, uint32_t rot, uint16_t c, uint32_t a)
+{
+    uint32_t k, step = 1024u / n;
+    int32_t px = 0, py = 0;
+    for (k = 0; k <= n; k++) {
+        uint32_t ph = (k * step + rot) & 1023u;
+        int32_t x = cx + ((AB_SINE[(ph + 256u) & 1023u] * rx) >> 15), y = cy - ((AB_SINE[ph] * ry) >> 15);
+        if (k)
+            gfx_aline(px, py, x, y, c, a);
+        px = x;
+        py = y;
+    }
+}
+
+/* rows y0..y1-1 (columns x0..x1-1) faded towards black, keeping k / 256: light trails */
+static void gfx_fade(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t k)
+{
+    int32_t x, y;
+    for (y = y0; y < y1; y++) {
+        uint16_t *p = &fb[(uint32_t)y * W];
+        for (x = x0; x < x1; x++) {
+            uint32_t d = p[x];
+            if (!d)
+                continue;
+            d = SWAP16(d);
+            {
+                uint32_t r = ((d >> 11) * k) >> 8, g = (((d >> 5) & 63u) * k) >> 8, b = ((d & 31u) * k) >> 8;
+                p[x] = SWAP16((uint16_t)(r << 11 | g << 5 | b));
+            }
+        }
+    }
+}
+
+/* a few rows shifted sideways: the glitch */
+static void gfx_slice(int32_t y, int32_t h, int32_t dx)
+{
+    int32_t j, x;
+    for (j = 0; j < h; j++) {
+        uint16_t *p;
+        if (y + j < 0 || y + j >= (int32_t)H)
+            continue;
+        p = &fb[(uint32_t)(y + j) * W];
+        if (dx > 0)
+            for (x = (int32_t)W - 1; x >= dx; x--)
+                p[x] = p[x - dx];
+        else if (dx < 0)
+            for (x = 0; x < (int32_t)W + dx; x++)
+                p[x] = p[x - dx];
+    }
+}
+
+/* every third row of a rectangle a little darker: the screen's scanlines */
+static void gfx_scan(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
+{
+    int32_t x, y;
+    for (y = y0 + (y0 % 3 ? 3 - y0 % 3 : 0); y < y1; y += 3) {
+        uint16_t *p = &fb[(uint32_t)y * W];
+        for (x = x0; x < x1; x++)
+            if (p[x]) {
+                uint32_t d = SWAP16(p[x]);
+                p[x] = SWAP16((uint16_t)(((d >> 1) & 0x7BEFu) + ((d >> 2) & 0x39E7u)));
+            }
+    }
+}

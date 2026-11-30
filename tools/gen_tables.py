@@ -79,6 +79,19 @@ def main(out):
     L.append("static const uint16_t AB_RV_DAMP[101] = {" + ",".join(
         str(32767 if t == 100 else min(32767, round(32768 * (1 - math.exp(-2 * math.pi * dhz(t) / FR))))) for t in range(101)) + "};")
     L.append("static const uint32_t AB_RV_DAMP_HZ[101] = {" + ",".join(f"{round(dhz(t))}u" for t in range(101)) + "};")
+    # ---- the FILTER page's curve: |H| of the SVF (LP, BP, HP) at RESONANCE 0, 10 .. 100, from 4 octaves under the
+    # cutoff to 4 over it in 1/12 octaves, as 0..100 (-36 dB .. +12 dB)
+    fr = []
+    for t in range(3):
+        for r in range(11):
+            d = (32767 - r * 10 * 320) / 16384
+            for i in range(97):
+                w = 2 ** ((i - 48) / 12)
+                den = math.sqrt((1 - w * w) ** 2 + (d * w) ** 2)
+                h = (1 if t == 0 else w if t == 1 else w * w) / den
+                db = 20 * math.log10(max(h, 1e-6))
+                fr.append(max(0, min(100, round((db + 36) * 100 / 48))))
+    L.append("static const uint8_t AB_FRESP[3 * 11 * 97] = {" + ",".join(map(str, fr)) + "};")
     open(out, "w").write("\n".join(L) + "\n")
     print(f"tables -> {out}")
 

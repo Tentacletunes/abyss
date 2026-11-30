@@ -13,11 +13,12 @@
  *   keys   F3..G5, mono, last note wins; USB MIDI notes on any channel too */
 
 /* ------------------------------------------------------------- palette --- */
-#define C_BG RGB(0x10, 0x11, 0x16)
-#define C_INK RGB(0xF4, 0xF4, 0xF6)
-#define C_DIM RGB(0x8C, 0x8D, 0x96)
-#define C_RULE RGB(0x38, 0x39, 0x42)
-#define C_ACC RGB(0xBE, 0xA2, 0xF7)       /* lavender: the one accent */
+/* v1.1: black, white, magenta and cyan (the neon screens) */
+#define C_BG 0u
+#define C_INK RGB(0xF2, 0xF0, 0xF8)
+#define C_DIM RGB(0x7C, 0x78, 0x90)
+#define C_RULE RGB(0x2A, 0x28, 0x38)
+#define C_ACC RGB(0xFF, 0x2B, 0xD6)       /* magenta: the accent */
 
 #define MX 14                             /* side margin */
 
@@ -98,6 +99,11 @@ static struct {
     uint32_t vage[AB_NV], vclock;         /* VOICES 2..4: when each voice was started */
     uint8_t nv;                           /* VOICES as last seen (a change lets every voice go) */
     uint32_t ck_ms[32], ck_n, ck_last;    /* MIDI clock: the last ticks' times */
+    uint32_t edit_ms;                     /* a value turned: shown big until then */
+    uint32_t glitch_ms;                   /* a knob turned: the screen glitches until then */
+    int32_t lvl;                          /* the sound's level, 0..255: the art breathes with it */
+    int32_t midi_act;                     /* MIDI coming in: the MIDI page's pins light */
+    uint8_t view;                         /* what the body showed last frame (a change clears it) */
 } ui;
 
 /* ------------------------------------------------------------- notes --- */
@@ -356,6 +362,7 @@ static void midi_poll(void)
         }
         if (st < 0x80u || st == 0xF0u || (ab.p[P_MIDICH] && ch != (uint32_t)ab.p[P_MIDICH] - 1u))
             continue;
+        ui.midi_act = 50;
         switch (st) {
         case 0x90u:
             if (d2) {
@@ -469,6 +476,8 @@ static void ui_poll(void)                      /* keys, buttons, knobs, MIDI: of
                 set_mark();
             }
             ui.focus[ui.page] = FOCUS_PRESET;
+            ui.edit_ms = fm1_ms + 1800u;
+            ui.glitch_ms = fm1_ms + 160u;
             continue;
         }
         if (ui.page == PG_PRESET && i == EN_K1) {  /* PRESETS page, K1: the slot SAVE stores in */
@@ -485,6 +494,8 @@ static void ui_poll(void)                      /* keys, buttons, knobs, MIDI: of
             s *= dt < 30u ? 4 : dt < 70u ? 2 : 1;      /* turned fast: bigger steps */
         param_step(pi, s);
         ui.focus[ui.page] = (int8_t)pi;
+        ui.edit_ms = fm1_ms + 1400u;
+        ui.glitch_ms = fm1_ms + 110u;
     }
     midi_poll();
 }
@@ -494,6 +505,24 @@ static void gfx_poll(void)                     /* (not before the main loop: the
         ui_poll();
 }
 
+/* an LED's level: 0 dark, 1 a dim glow (it has a job), 2 lit (it is on), 3 breathing (press me) */
+enum { LED_OFF, LED_DIM, LED_ON, LED_BREATH };
+static void led_set(uint32_t id, uint32_t m)
+{
+    uint32_t p, r;
+    for (p = 0; p < FM1_NCOL; p++)
+        for (r = 1; r < 5u; r++)
+            if (FM1_KEYMAP[r][p] == (int8_t)id) {
+                uint8_t bit = (uint8_t)(1u << r);
+                fm1_led[p] = m == LED_ON ? (uint8_t)(fm1_led[p] | bit) : (uint8_t)(fm1_led[p] & ~bit);
+                fm1_led_dim[p] = m == LED_DIM ? (uint8_t)(fm1_led_dim[p] | bit) : (uint8_t)(fm1_led_dim[p] & ~bit);
+                fm1_led_mid[p] = m == LED_DIM ? (uint8_t)(fm1_led_mid[p] | bit) : (uint8_t)(fm1_led_mid[p] & ~bit);
+                fm1_led_breath[p] = m == LED_BREATH ? (uint8_t)(fm1_led_breath[p] | bit) : (uint8_t)(fm1_led_breath[p] & ~bit);
+            }
+}
+
+/* every button with a job glows; the one whose pages are shown (PLAY: the drone, GLO, REC, an octave) is lit;
+ * SAVE breathes on the PRESETS page (press it to store); the keys light while held */
 static void ui_leds(void)
 {
     static const uint8_t PAGE_BTN[PG_COUNT] = {BT_HOME, BT_HOME, BT_HOME, BT_HOME, BT_HOME, BT_EDIT, BT_ENV,
@@ -501,12 +530,18 @@ static void ui_leds(void)
                                                BT_HOME, BT_HOME, BT_HOME, BT_SAVE};
     uint32_t i;
     for (i = 0; i < 14u; i++) {
-        uint32_t on = i == PAGE_BTN[ui.page] || (i == BT_PLAY && ab.drone) || (i == BT_GLO && ui.perf) ||
-                      (i == BT_REC && ui.tap) || (i == BT_OCTUP && ui.octave > 0) || (i == BT_OCTDN && ui.octave < 0);
-        fm1_led_key(i, (int)on);
+        uint32_t m = LED_DIM;
+        if (i == BT_SCL || i == BT_ARP || i == BT_SEQ)
+            m = LED_OFF;                           /* (no job in ABYSS) */
+        else if (i == BT_SAVE)
+            m = ui.page == PG_PRESET ? LED_BREATH : LED_DIM;
+        else if (i == PAGE_BTN[ui.page] || (i == BT_PLAY && ab.drone) || (i == BT_GLO && ui.perf) ||
+                 (i == BT_REC && ui.tap) || (i == BT_OCTUP && ui.octave > 0) || (i == BT_OCTDN && ui.octave < 0))
+            m = LED_ON;
+        led_set(i, m);
     }
     for (i = 0; i < 27u; i++)
-        fm1_led_key(14u + i, (int)((ui.keys >> i) & 1u));
+        led_set(14u + i, (ui.keys >> i) & 1u ? LED_ON : LED_OFF);
 }
 
 /* ------------------------------------------------------------- values as text --- */
@@ -641,35 +676,21 @@ static void value_text(int32_t pi, char *num, char *unit, uint32_t brief)
 }
 
 /* ------------------------------------------------------------- drawing --- */
-/* Normal: HEAD (title, page) | VALUE (the last turned, large) | LOWER (the page's four knobs, two by two, the waveform dim
- * behind them). Performance: HEAD | VALUE (huge) | WAVE. A band is redrawn and sent when what it shows changes;
- * LOWER and WAVE also on a timer, for the waveform */
-enum { B_HEAD, B_VALUE, B_LOWER, NBAND };
-static const uint8_t BAND[NBAND][2] = {{0, 34}, {34, 98}, {98, 240}};
-static const uint8_t BAND_P[NBAND][2] = {{0, 40}, {40, 150}, {150, 240}};
-#define C_WAVE_BG RGB(0x3C, 0x34, 0x5A)           /* the waveform behind the values: the accent, dimmed */
-#define WAVE_MS 90u                               /* the background waveform's refresh (its band is ~45 ms to send) */
+/* v1.1, the neon screens. Header (y 0..31): ABYSS, a square (magenta; cyan while DRONE), the page's place and name.
+ * Body (32..239), redrawn every frame (~12 a second, the art moves):
+ *   the page: its live picture on the left (vis.c), its four values on the right, each a label, the value and a bar;
+ *   a value turned: that value big over its picture (dimmed) for 1.4 s; GLO keeps it so (performance mode);
+ *   PRESETS (the page, or the knob turned): the sound's own living scene, its name, SAVE TO.
+ * A knob turned glitches the body for a moment. */
+#include "vis.c"
+
+#define Y_HEAD 32
+enum { V_PAGE, V_FOCUS, V_PRESET };
 
 static int32_t focus_of(uint32_t pg)
 {
     int32_t f = ui.focus[pg];
     return f >= 0 ? f : PAGES[pg].slot[0];
-}
-
-static void draw_head(uint32_t y)
-{
-    const char *tag = PAGES[ui.page].tag;
-    gfx_text(MX, (int32_t)y + 6, &F_TITLE, "ABYSS", C_INK);
-    int32_t x = 240 - MX - gfx_text_w(&F_LABEL, tag);
-    gfx_text(x, (int32_t)y + 11, &F_LABEL, tag, C_INK);
-    if (ui.page < PG_CYCLE) {                      /* where it is in the round: "3/10", dim, before the name */
-        char n[8], *q = put_u(n, ui.page + 1u);
-        *q++ = '/';
-        put_u(q, PG_CYCLE);
-        gfx_text(x - 8 - gfx_text_w(&F_LABEL, n), (int32_t)y + 11, &F_LABEL, n, C_DIM);
-    }
-    if (ab.drone)                                  /* DRONE: a small accent mark beside the title */
-        gfx_fill(MX + gfx_text_w(&F_TITLE, "ABYSS") + 8, (int32_t)y + 17, 6, 6, C_ACC);
 }
 
 static void draw_lines(int32_t x, int32_t y, const char *s, const ab_font_t *f, uint16_t c, int32_t lh)
@@ -687,196 +708,255 @@ static void draw_lines(int32_t x, int32_t y, const char *s, const ab_font_t *f, 
     }
 }
 
-static void draw_value(uint32_t y0)
+static void draw_head(void)
 {
-    char num[16], unit[8];
-    int32_t pi;
-    const page_t *pg = &PAGES[ui.page];
-    if (pg->later) {
-        draw_lines(MX, (int32_t)y0 + 10, pg->later, &F_LABEL, C_DIM, 18);
-        return;
-    }
-    pi = focus_of(ui.page);
-    if (pi == FOCUS_PRESET || ui.page == PG_PRESET) {   /* the sound: "PRESET 3/12", its name */
-        char lab[24], name[24], *q;
-        q = put_u(put_s(lab, "PRESET "), ui.pr_cur + 1u);
+    const char *tag = PAGES[ui.page].tag;
+    int32_t x = gfx_text(10, 4, &F_TITLE, "ABYSS", C_INK), tx;
+    gfx_fill(x + 3, 13, 7, 7, ab.drone ? C_CYN : C_MAG);
+    tx = 232 - gfx_text_w(&F_LABEL, tag);
+    gfx_text(tx, 10, &F_LABEL, tag, C_CYN);
+    if (ui.page < PG_CYCLE) {                      /* where it is in the round: "3/20" */
+        char n[8], *q = put_u(n, ui.page + 1u);
         *q++ = '/';
-        q = put_u(q, pr_count());
-        if (ui.pr_edited)
-            put_s(q, "  EDITED");
-        pr_name(pr_entry(ui.pr_cur), name);
-        gfx_text(MX, (int32_t)y0 + 6, &F_LABEL, lab, ui.pr_edited ? C_ACC : C_DIM);
-        gfx_text(MX - 1, (int32_t)y0 + 28, &F_MID, name, C_INK);   /* one size for every name */
-        return;
+        put_u(q, PG_CYCLE);
+        gfx_text(tx - 10 - gfx_text_w(&F_LABEL, n), 10, &F_LABEL, n, C_DIM);
     }
-    value_text(pi, num, unit, 0);
-    gfx_text(MX, (int32_t)y0 + 6, &F_LABEL, AB_P[pi].label, C_DIM);
-    if (ui.perf) {                                 /* the number huge, the unit beside it */
-        const char *s;
-        int32_t x, ok = 1;
-        for (s = num; *s; s++)
-            ok &= F_HUGE.g[(uint8_t)*s - 32u].adv != 0;
-        if (ok && gfx_text_w(&F_HUGE, num) + gfx_text_w(&F_MID, unit) <= 240 - 2 * MX) {
-            x = gfx_text(MX - 3, (int32_t)y0 + 14, &F_HUGE, num, C_INK);
-            gfx_text(x + 3, (int32_t)y0 + 14 + F_HUGE.asc - F_MID.asc - 12, &F_MID, unit, C_ACC);
-        } else {
-            const ab_font_t *f = gfx_text_w(&F_BIG, num) + gfx_text_w(&F_BIG, unit) <= 240 - 2 * MX ? &F_BIG : &F_MID;
-            x = gfx_text(MX - 1, (int32_t)y0 + 34, f, num, C_INK);
-            gfx_text(x, (int32_t)y0 + 34, f, unit, C_INK);
-        }
-        return;
-    }
-    {                                              /* a long name ("BAND PASS") in the smaller face, lower */
-        int32_t fits = gfx_text_w(&F_BIG, num) + gfx_text_w(&F_BIG, unit) <= 240 - 2 * MX;
-        const ab_font_t *f = fits ? &F_BIG : &F_MID;
-        int32_t y = (int32_t)y0 + (fits ? 18 : 28);
-        int32_t x = gfx_text(MX - 1, y, f, num, C_INK);
-        gfx_text(x, y, f, unit, C_INK);
-    }
+    gfx_fill(8, Y_HEAD - 2, 224, 1, C_RULE);
+    gfx_fill(8, Y_HEAD - 2, 20, 1, C_CYN);
 }
 
-/* the waveform: the output from its last rising zero crossing, a point every 6 px */
-static void draw_wave(int32_t mid, int32_t amp, int32_t stroke, uint16_t c)
+/* a label as a magenta chip (the value in focus) or plain */
+static int32_t draw_chip(int32_t x, int32_t y, const char *s, int32_t on)
 {
-    enum { NPT = 36, STEP = 5 };
-    int32_t pts[NPT + 1], i, peak = 0, g;
-    uint32_t w = ab_scope_w, start = w - (uint32_t)(NPT * STEP) - 1u, k;
-    for (k = 0; k < 200u; k++) {                   /* a rising zero crossing, for a still picture */
-        uint32_t a = start - k;
-        if (ab_scope[(a - 1u) & (AB_SCOPE_N - 1u)] < 0 && ab_scope[a & (AB_SCOPE_N - 1u)] >= 0) {
-            start = a;
-            break;
-        }
+    int32_t w = gfx_text_w(&F_LABEL, s);
+    if (on) {
+        gfx_fill(x - 3, y - 1, w + 6, 16, C_MAG);
+        gfx_text(x, y, &F_LABEL, s, 0);
+    } else {
+        gfx_text(x, y, &F_LABEL, s, C_DIM);
     }
-    for (i = 0; i <= NPT; i++) {
-        int32_t v = ab_scope[(start + (uint32_t)(i * STEP)) & (AB_SCOPE_N - 1u)];
-        pts[i] = v;
-        if (v < 0) v = -v;
-        if (v > peak) peak = v;
+    return w;
+}
+
+static int is_enum(uint32_t fmt)
+{
+    return fmt == FMT_WAVE || fmt == FMT_NOISE || fmt == FMT_SYNC || fmt == FMT_LWAVE || fmt == FMT_DEST ||
+           fmt == FMT_FTYPE || fmt == FMT_DTYPE || fmt == FMT_DMODE || fmt == FMT_ONOFF || fmt == FMT_VOICES ||
+           fmt == FMT_ORDER || fmt == FMT_MIDICH;
+}
+
+/* a value's bar: cyan over a dark track (from the middle for +- values), or one pip lit of a choice's */
+static void draw_bar(int32_t x, int32_t y, int32_t w, int32_t pi)
+{
+    const ab_param_t *p = &AB_P[pi];
+    int32_t v = ab.p[pi], span = p->max - p->min;
+    if (span <= 0)
+        return;
+    if (is_enum(p->fmt)) {
+        int32_t n = span + 1, k, pw = (w - (n - 1) * 2) / n;
+        if (pw < 2) pw = 2;
+        for (k = 0; k < n && k * (pw + 2) < w; k++)
+            gfx_fill(x + k * (pw + 2), y, pw, 4, k == v - p->min ? C_CYN : C_RULE);
+        return;
     }
-    g = (amp << 15) / (peak > 3000 ? peak : 3000);  /* quiet sounds stay small, silence a flat line */
-    ui.wave_gain += (g - ui.wave_gain) / 3;
-    for (i = 0; i < NPT; i++) {
-        int32_t xa = MX + i * 6, xb = MX + (i + 1) * 6;
-        int32_t ya = mid - ab_clamp((pts[i] * ui.wave_gain) >> 15, -amp, amp);
-        int32_t yb = mid - ab_clamp((pts[i + 1] * ui.wave_gain) >> 15, -amp, amp);
-        gfx_line(xa, ya, xb > 240 - MX ? 240 - MX : xb, yb, stroke, c);
+    gfx_fill(x, y, w, 4, C_RULE);
+    if (p->min < 0) {                              /* +- values: from the middle */
+        int32_t mid = x + w * (0 - p->min) / span, e = x + w * (v - p->min) / span;
+        gfx_fill(e < mid ? e : mid, y, (e < mid ? mid - e : e - mid) + 1, 4, C_CYN);
+        gfx_fill(mid, y - 2, 1, 8, C_DIM);
+    } else {
+        gfx_fill(x, y, w * (v - p->min) / span, 4, C_CYN);
     }
 }
 
-/* one knob's label and value; the one turned last has its label in the accent */
+/* one of the page's values in the right column: label, value, bar */
 static void draw_cell(int32_t x, int32_t y, int32_t pi, int32_t focus)
 {
     char num[16], unit[8];
-    value_text(pi, num, unit, 0);                  /* the full form when it fits the column, else the brief one */
-    if (gfx_text_w(&F_MID, num) + gfx_text_w(&F_LABEL, unit) > 100)
+    const ab_font_t *f = &F_VAL;
+    int32_t xe;
+    value_text(pi, num, unit, 0);
+    if (gfx_text_w(f, num) + gfx_text_w(&F_LABEL, unit) > 98)
         value_text(pi, num, unit, 1);
-    gfx_text(x, y, &F_LABEL, AB_P[pi].brief, pi == focus ? C_ACC : C_DIM);
-    x = gfx_text(x - 1, y + 14, &F_MID, num, C_INK);
-    gfx_text(x + 2, y + 14 + F_MID.asc - F_LABEL.asc - 3, &F_LABEL, unit[0] == ' ' ? unit + 1 : unit, C_DIM);
+    if (gfx_text_w(f, num) + gfx_text_w(&F_LABEL, unit) > 98)
+        f = &F_LABEL;
+    draw_chip(x, y, AB_P[pi].brief, pi == focus);
+    xe = gfx_text(x - 1, y + 16, f, num, C_INK);
+    gfx_text(xe + 2, y + 16 + f->asc - F_LABEL.asc, &F_LABEL, unit[0] == ' ' ? unit + 1 : unit, C_DIM);
+    draw_bar(x, y + 41, 96, pi);
 }
 
-/* the page's four knobs, two by two: K1 K2 above, K3 K4 below; the waveform dim beneath */
-static void draw_lower(uint32_t y0)
+/* the page's picture into r */
+static void art_page(uint32_t pg, const rect_t *r, uint32_t t, int32_t lvl)
 {
-    const page_t *pg = &PAGES[ui.page];
-    int32_t f = focus_of(ui.page), i, y = (int32_t)y0;
-    draw_wave(y + 122, 15, 2, C_WAVE_BG);          /* decoration, behind and below */
-    if (pg->later)
-        return;
-    gfx_fill(MX, y + 3, 240 - 2 * MX, 1, C_RULE);
-    if (ui.page == PG_PRESET) {                    /* SAVE TO: a user slot, K1 chooses; SAVE stores */
-        char t[24];
-        int32_t x;
-        gfx_text(MX, y + 12, &F_LABEL, "SAVE TO", C_ACC);
-        put_u(put_s(t, "USER "), ui.pr_slot + 1u);
-        x = gfx_text(MX - 1, y + 26, &F_MID, t, C_INK);
-        gfx_text(x + 8, y + 26 + F_MID.asc - F_LABEL.asc - 3, &F_LABEL,
-                 (pr_used() >> ui.pr_slot) & 1u ? "REPLACES" : "EMPTY", C_DIM);
-        if (fm1_ms < ui.msg_ms)
-            gfx_text(MX, y + 70, &F_MID, ui.msg_ok ? "SAVED" : "NOT SAVED", ui.msg_ok ? C_ACC : C_INK);
-        else
-            draw_lines(MX, y + 64, "K1 CHOOSES THE SLOT\nPRESS SAVE TO STORE", &F_LABEL, C_DIM, 17);
-        return;
+    gfx_clip(r->x, r->y, r->x + r->w, r->y + r->h);
+    switch (pg) {
+    case PG_OSC1: art_mount(r, t, lvl, ab.p[P_WAVE1]); break;
+    case PG_OSC2: art_mount(r, t, lvl, ab.p[P_WAVE2]); break;
+    case PG_OSC3: art_mount(r, t, lvl, ab.p[P_WAVE3]); break;
+    case PG_NOISE: art_sphere(r, t, lvl, (uint32_t)ab.p[P_NTYPE], ab.p[P_NOISE]); break;
+    case PG_CROSS: art_liss(r, t, lvl); break;
+    case PG_FILTER: art_filter(r, t, lvl); break;
+    case PG_ENV: case PG_ENVMOD: art_env(r, t, lvl); break;
+    case PG_DRIVE: art_drive(r, t, lvl); break;
+    case PG_DLY1: art_tunnel(r, t, lvl, ab.p[P_T1], ab.p[P_FB1], ab.p[P_PAN1], C_MAG); break;
+    case PG_DLY2: art_tunnel(r, t, lvl, ab.p[P_T2], ab.p[P_FB2], ab.p[P_PAN2], C_CYN); break;
+    case PG_DLYS: {
+        rect_t a = {r->x, r->y, r->w / 2, r->h}, b = {r->x + r->w / 2, r->y, r->w - r->w / 2, r->h};
+        art_tunnel(&a, t, lvl, ab.p[P_T1], ab.p[P_FB1], 0, C_MAG);
+        art_tunnel(&b, t, lvl, ab.p[P_T2], ab.p[P_FB2], 0, C_CYN);
+        break;
     }
-    for (i = 0; i < 4; i++)
-        if (pg->slot[i] >= 0)
-            draw_cell(MX + (i & 1) * 108, y + 12 + (i >> 1) * 50, pg->slot[i], f);
+    case PG_REVERB: art_rings(r, t, lvl, ab.p[P_RSIZE], ab.p[P_RSHIM], C_CYN, C_MAG); break;
+    case PG_CHAIN: art_chain(r, t); break;
+    case PG_LFO1: art_ribbons(r, t, (uint32_t)ab.p[P_L1WAVE], st.lfo_ph[0], ab.p[P_L1DEPTH], (uint32_t)st.lfo_hold[0]); break;
+    case PG_LFO2: art_ribbons(r, t, (uint32_t)ab.p[P_L2WAVE], st.lfo_ph[1], ab.p[P_L2DEPTH], (uint32_t)st.lfo_hold[1]); break;
+    case PG_RAND: art_ribbons(r, t, LW_RAND, st.rnd_ph, ab.p[P_RDEPTH], (uint32_t)st.rnd_tgt); break;
+    case PG_VOICE: art_voices(r, t, lvl); break;
+    case PG_OUT: art_gonio(r, t, lvl); break;
+    case PG_MIDI: art_midi(r, t, ui.midi_act); break;
+    default: scene_draw(pr_entry(ui.pr_cur), r, t, lvl); break;
+    }
+    gfx_noclip();
 }
 
-/* a band's signature: what it shows; redrawn and sent only when that changes */
-static void band_sig(uint32_t b, char *s)
+static void draw_page(uint32_t t)
 {
-    char *p = s;
+    static const rect_t A = {4, Y_HEAD + 4, 122, 240 - Y_HEAD - 8};
     const page_t *pg = &PAGES[ui.page];
     int32_t f = focus_of(ui.page), i;
-    *p++ = (char)('A' + ui.page);
-    *p++ = (char)('0' + ui.perf);
-    if (b == B_HEAD) {
-        *p++ = (char)('0' + ab.drone);
-    } else if (b == B_VALUE && (f == FOCUS_PRESET || ui.page == PG_PRESET)) {
-        *p++ = 'P';
-        *p++ = (char)('a' + ui.pr_cur);
-        *p++ = (char)('0' + ui.pr_edited);
-    } else if (b == B_LOWER && ui.page == PG_PRESET) {
-        *p++ = (char)('a' + ui.pr_slot);
-        *p++ = (char)('0' + (fm1_ms < ui.msg_ms) + 2 * ui.msg_ok);
-        *p++ = (char)('a' + (pr_used() & 63u));
-        *p++ = (char)('a' + (pr_used() >> 6));
-    } else if (b == B_VALUE && !pg->later) {
-        char num[16], unit[8];
-        *p++ = (char)('a' + f);
-        value_text(f, num, unit, 0);
-        p = put_s(p, num);
-        p = put_s(p, unit);
-    } else if (b == B_LOWER && !pg->later && !ui.perf) {
-        char num[16], unit[8];
-        *p++ = (char)('a' + f);
-        for (i = 0; i < 4; i++)
-            if (pg->slot[i] >= 0) {
-                value_text(pg->slot[i], num, unit, 0);
-                p = put_s(p, num);
-                *p++ = '|';
-            }
+    vis_a = 16;
+    art_page(ui.page, &A, t, ui.lvl);
+    gfx_scan(A.x, A.y, A.x + A.w, A.y + A.h);
+    vis_frame(&A, 12);
+    vis_blocks(A.x + 4, A.y + 4, ui.page, t);
+    vis_plus(A.x + A.w - 9, A.y + A.h - 9, C_WHT, 7);
+    gfx_fill(130, Y_HEAD + 6, 1, 240 - Y_HEAD - 12, C_RULE);
+    for (i = 0; i < 4; i++)
+        if (pg->slot[i] >= 0)
+            draw_cell(138, Y_HEAD + 6 + i * 50, pg->slot[i], f);
+}
+
+/* a value big over its page's picture */
+static void draw_focus(uint32_t t, int32_t pi)
+{
+    static const rect_t B = {0, Y_HEAD, 240, 240 - Y_HEAD};
+    char num[16], unit[8];
+    const char *c;
+    const ab_font_t *f = &F_HUGE;
+    int32_t ok = 1, w, x, y;
+    vis_a = 6;
+    art_page(ui.page, &B, t, ui.lvl);
+    vis_a = 16;
+    gfx_scan(B.x, B.y, B.x + B.w, B.y + B.h);
+    vis_frame(&(rect_t){6, Y_HEAD + 6, 228, 240 - Y_HEAD - 12}, 13);
+    draw_chip(16, Y_HEAD + 14, AB_P[pi].label, 1);
+    value_text(pi, num, unit, 0);
+    for (c = num; *c; c++)
+        ok &= F_HUGE.g[(uint8_t)*c - 32u].adv != 0;
+    if (!ok || gfx_text_w(&F_HUGE, num) + gfx_text_w(&F_MID, unit) > 212)
+        f = gfx_text_w(&F_BIG, num) + gfx_text_w(&F_MID, unit) <= 212 ? &F_BIG : &F_MID;
+    w = gfx_text_w(f, num) + gfx_text_w(&F_MID, unit);
+    x = (240 - w) / 2;
+    y = Y_HEAD + 40 + (150 - f->asc) / 2;
+    gfx_text(x + 2, y + 2, f, num, C_MAGD);
+    x = gfx_text(x, y, f, num, C_INK);
+    gfx_text(x + 2, y + f->asc - F_MID.asc, &F_MID, unit[0] == ' ' ? unit + 1 : unit, C_CYN);
+    draw_bar(24, 214, 192, pi);
+}
+
+/* the sound: its living scene, its number and name; on the PRESETS page also SAVE TO */
+static void draw_preset(uint32_t t)
+{
+    static const rect_t S = {0, Y_HEAD, 240, 150};
+    char lab[24], name[24], *q;
+    int32_t w;
+    gfx_fade(0, S.y, 240, S.y + S.h, 150);          /* light trails */
+    vis_a = 16;
+    gfx_clip(S.x, S.y, S.x + S.w, S.y + S.h);
+    scene_draw(pr_entry(ui.pr_cur), &S, t, ui.lvl);
+    gfx_noclip();
+    gfx_fill(0, S.y + S.h, 240, 240 - S.y - S.h, 0);
+    q = put_s(lab, pr_entry(ui.pr_cur) < 100u ? "PRESET " : "SOUND ");
+    if (ui.pr_cur + 1u < 10u)
+        *q++ = '0';
+    q = put_u(q, ui.pr_cur + 1u);
+    *q++ = '/';
+    put_u(q, pr_count());
+    w = draw_chip(14, S.y + 8, lab, 1);
+    if (ui.pr_edited)
+        gfx_text(14 + w + 10, S.y + 8, &F_LABEL, "EDITED", C_CYN);
+    pr_name(pr_entry(ui.pr_cur), name);
+    {
+        const ab_font_t *f = gfx_text_w(&F_TITLE, name) <= 224 ? &F_TITLE : &F_LABEL;
+        int32_t x = (240 - gfx_text_w(f, name)) / 2, y = S.y + S.h + 4;
+        gfx_text(x + 2, y + 1, f, name, C_MAGD);
+        gfx_text(x, y, f, name, C_INK);
     }
-    *p = 0;
+    if (ui.page == PG_PRESET) {                    /* SAVE TO: a user slot, K1 chooses; SAVE stores */
+        char t2[32];
+        int32_t y = 214;
+        gfx_fill(8, y - 6, 224, 1, C_RULE);
+        if (fm1_ms < ui.msg_ms) {
+            gfx_text(14, y, &F_LABEL, ui.msg_ok ? "SAVED" : "NOT SAVED", ui.msg_ok ? C_CYN : C_MAG);
+        } else {
+            q = put_u(put_s(t2, "SAVE TO USER "), ui.pr_slot + 1u);
+            put_s(q, (pr_used() >> ui.pr_slot) & 1u ? "  REPLACES" : "  EMPTY");
+            gfx_text(14, y, &F_LABEL, t2, C_DIM);
+        }
+    }
+}
+
+/* the glitch: a few slices of the body shifted */
+static void draw_glitch(uint32_t n)
+{
+    uint32_t k;
+    for (k = 0; k < n; k++) {
+        uint32_t h = vh(fm1_ms * 7u + k);
+        gfx_slice(Y_HEAD + (int32_t)(h % (uint32_t)(240 - Y_HEAD - 8)), 2 + (int32_t)((h >> 8) % 7u), (int32_t)((h >> 16) % 15u) - 7);
+    }
 }
 
 static void ui_frame(void)
 {
-    static uint32_t wave_ms;
-    uint32_t b, now = fm1_ms, wave_due = now - wave_ms >= (ui.perf ? 33u : WAVE_MS);
-    const uint8_t (*bands)[2] = ui.perf ? BAND_P : BAND;
-    char sig[48];
+    uint32_t now = fm1_ms, k, w = ab_scope_w, view;
+    int32_t m = 0, f = focus_of(ui.page);
+    char sig[8];
     ui_leds();
-    for (b = 0; b < NBAND; b++) {
-        uint32_t y0 = bands[b][0], y1 = bands[b][1], i, same;
-        band_sig(b, sig);
-        same = !ui.full && !(b == B_LOWER && wave_due);
-        for (i = 0; same && i < sizeof sig; i++) {
-            if (sig[i] != ui.sig[b][i])
-                same = 0;
-            if (!sig[i])
-                break;
-        }
-        if (same)
-            continue;
-        for (i = 0; i < sizeof sig; i++)
-            ui.sig[b][i] = sig[i];
-        gfx_fill(0, (int32_t)y0, 240, (int32_t)(y1 - y0), C_BG);
-        switch (b) {
-        case B_HEAD: draw_head(y0); break;
-        case B_VALUE: draw_value(y0); break;
-        case B_LOWER:
-            wave_ms = now;
-            if (ui.perf)
-                draw_wave((int32_t)(y0 + y1) / 2, (int32_t)(y1 - y0) / 2 - 10, 3, C_ACC);
-            else
-                draw_lower(y0);
-            break;
-        }
-        gfx_flush_rows(y0, y1);
+    for (k = 0; k < 64u; k++) {                    /* the level: the art breathes with it */
+        int32_t v = ab_scope[(w - 1u - k * 2u) & (AB_SCOPE_N - 1u)];
+        m += v < 0 ? -v : v;
     }
+    m = vclamp(m / 64 / 40, 0, 255);
+    ui.lvl += (m - ui.lvl) / 3;
+    if (ui.midi_act > 0)
+        ui.midi_act -= 4;
+    sig[0] = (char)('A' + ui.page);                /* the header: redrawn when what it shows changes */
+    sig[1] = (char)('0' + ab.drone);
+    sig[2] = 0;
+    if (ui.full || sig[0] != ui.sig[0][0] || sig[1] != ui.sig[0][1]) {
+        ui.sig[0][0] = sig[0];
+        ui.sig[0][1] = sig[1];
+        gfx_fill(0, 0, 240, Y_HEAD, C_BG);
+        draw_head();
+        gfx_flush_rows(0, Y_HEAD);
+    }
+    view = ui.page == PG_PRESET || (f == FOCUS_PRESET && (now < ui.edit_ms || ui.perf)) ? V_PRESET
+         : (now < ui.edit_ms || ui.perf) && f >= 0 ? V_FOCUS : V_PAGE;
+    if (view != V_PRESET || ui.view != V_PRESET || ui.full)
+        gfx_fill(0, Y_HEAD, 240, 240 - Y_HEAD, C_BG);
+    ui.view = (uint8_t)view;
+    if (view == V_PRESET)
+        draw_preset(now);
+    else if (view == V_FOCUS)
+        draw_focus(now, f);
+    else
+        draw_page(now);
+    if (now < ui.glitch_ms)
+        draw_glitch(4);
+    else if ((vh(now / 97u) & 63u) == 0 && ui.lvl > 60)   /* now and then, when it is loud */
+        draw_glitch(1);
+    gfx_flush_rows(Y_HEAD, 240);
     ui.full = 0;
     ui.frames++;
 }
