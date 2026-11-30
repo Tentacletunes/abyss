@@ -23,7 +23,7 @@
 MIDI (CCs, pitch bend, program change, sustain, velocity), stereo WIDTH, the envelope as a modulator, the last sound
 remembered over a power-off; three oscillators with FM, cross mod, ring mod, hard sync and CHAOS; six noise types;
 filter (LP/BP/HP), envelope, two LFOs and a random sample-and-hold; six drive types; two PT2399-style feedback
-delays. 14 factory sounds and 10 user slots.
+delays. 20 factory sounds and 10 user slots.
 
 ## Controls
 
@@ -35,7 +35,7 @@ Turning a value shows it big over the picture for a moment. The left knobs do th
 | K1–K4 | the page's four parameters (turning one shows it big) |
 | SELECT | turn through the pages |
 | ALGORITHM | filter cutoff, on every page |
-| PRESETS | turn through the sounds: 14 factory presets, then your saved ones (each loads as you land on it, with its own living scene) |
+| PRESETS | turn through the sounds: 20 factory presets, then your saved ones (each loads as you land on it, with its own living scene) |
 | MASTER | output level |
 | HOME | next page, round all nineteen |
 | EDIT | FILTER → MIDI (the settings page, outside the round) |
@@ -100,7 +100,7 @@ TRS MIDI IN (type A) and USB-MIDI, both at once. MIDI CH: OMNI or 1–16.
 |---|---|
 | Note on / off | plays (velocity per the VELOCITY setting) |
 | Pitch bend | ± BEND semitones (0–24, default 2) |
-| Program change 0–13 | factory preset 1–14; 14+ your saved sounds in list order |
+| Program change 0–19 | factory preset 1–20; 20+ your saved sounds in list order |
 | Clock, START | tempo for CLOCK sync; START restarts the LFOs |
 | CC 16–19 | the current page's K1–K4 |
 | CC 64 | sustain |
@@ -124,7 +124,8 @@ so a DAW can record the moves.
 
 Factory: 1 INDUSTRIAL DRONE · 2 METALLIC MACHINE · 3 BROKEN OSC · 4 FEEDBACK STORM · 5 DARK AMBIENT ·
 6 DIGITAL COLLAPSE · 7 NOISE BURST · 8 RADIO INT · 9 SUBHARMONIC · 10 CHAOTIC MACHINE · 11 GHOST CHOIR (4 voices) ·
-12 ACID TUNNEL (glide) · 13 BROKEN CHORDS (3 voices) · 14 FM BELLS (4 voices).
+12 ACID TUNNEL (glide) · 13 BROKEN CHORDS (3 voices) · 14 FM BELLS (4 voices) ·
+harsh noise: 15 STATIC WALL · 16 SHORTWAVE · 17 CIRCUIT BENT · 18 BUZZ GATE · 19 FEEDBACK WHISTLE · 20 HARSH WALL.
 Power-on brings back the sound last chosen (the preset as stored, not unsaved edits) and the MIDI CH / BEND / CLOCK /
 CC OUT settings (records appended to a sector at 0xF3000, written 3 s after a change). A sound changed since it loaded shows EDITED. User slots live in flash (two alternating
 4 KiB sectors at 0xF0000, so a power cut during a save loses only that save); a save silences the audio for

@@ -10,6 +10,9 @@
 - REVERB (from NYMA): 0.8 s to 60 s, FREEZE, MOD, TONE, SHIMMER. FX CHAIN: drive, delays and reverb in any order.
   REVERB MIX as a modulation target. Every factory preset in a big reverb (75-95 % mix, longer and shimmering
   on DARK AMBIENT, GHOST CHOIR and FM BELLS).
+- Six harsh noise presets (15-20): STATIC WALL, SHORTWAVE, CIRCUIT BENT, BUZZ GATE, FEEDBACK WHISTLE, HARSH WALL:
+  dense and loud all the way, in sections that jump every second or so, metallic stacks, buzzing gates, whistles.
+  Program change numbers of user sounds move up by six (20+).
 - Every parameter on its own MIDI CC; CC OUT (MIDI page) sends knob turns over USB. MIDI CH, BEND, CLOCK moved to
   the new MIDI page, outside the page round: EDIT twice (FILTER, then MIDI).
 - Saving fades the sound out and in around the flash erase (a soft dip, no click).

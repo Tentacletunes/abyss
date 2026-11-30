@@ -95,6 +95,53 @@ static const ab_preset_t AB_FACTORY[] = {
         {P_L2DEST, D_PITCH}, {P_WET, 40}, {P_DMODE, DM_PARALLEL}, {P_T1, 80}, {P_T2, 98}, {P_FB1, 55}, {P_FB2, 50},
         {P_DLTONE, 60}, {P_PAN1, -70}, {P_PAN2, 70}, {P_WIDTH, 80},
         {P_RSIZE, 92}, {P_RTONE, 70}, {P_RMOD, 40}, {P_RMIX, 90}, {P_RSHIM, 25}, END}},
+    /* v1.1: harsh noise, after a field recording the user sent (XV_0283): dense and loud all the way, broadband, in
+     * sections that jump every second or so (RANDOM, no smoothing), metallic stacks, buzzing gates, feedback whistles */
+    {"STATIC WALL", {
+        {P_LVL1, 20}, {P_LVL2, 0}, {P_LVL3, 0}, {P_NOISE, 100}, {P_NTYPE, N_PINK}, {P_ATK, 0}, {P_SUS, 100}, {P_REL, 40},
+        {P_FTYPE, F_BP}, {P_CUTOFF, 84}, {P_RES, 72},
+        {P_RRATE, 72}, {P_RDEPTH, 75}, {P_RSMOOTH, 0}, {P_RDEST, D_CUTOFF},
+        {P_L1RATE, 118}, {P_L1DEPTH, 20}, {P_L1WAVE, LW_RAND}, {P_L1DEST, D_LEVEL},
+        {P_DTYPE, X_FUZZ}, {P_DRIVE, 90}, {P_DTONE, 80}, {P_WET, 20}, {P_T1, 10}, {P_FB1, 70},
+        {P_RSIZE, 40}, {P_RTONE, 70}, {P_RMIX, 75}, {P_WIDTH, 20}, END}},
+    {"SHORTWAVE", {
+        {P_WAVE1, W_SINE}, {P_WAVE2, W_SINE}, {P_OSC1, 12}, {P_OSC2, 19}, {P_RING, 90}, {P_LVL1, 30}, {P_LVL2, 40},
+        {P_LVL3, 0}, {P_SYNC, S_2}, {P_NOISE, 70}, {P_NTYPE, N_WHITE}, {P_CUTOFF, 120}, {P_RES, 80}, {P_ATK, 0},
+        {P_SUS, 100}, {P_RRATE, 80}, {P_RDEPTH, 90}, {P_RSMOOTH, 15}, {P_RDEST, D_OSC2},
+        {P_L1RATE, 38}, {P_L1DEPTH, 40}, {P_L1WAVE, LW_SINE}, {P_L1DEST, D_CUTOFF},
+        {P_L2RATE, 112}, {P_L2DEPTH, 25}, {P_L2WAVE, LW_SQR}, {P_L2DEST, D_LEVEL},
+        {P_DTYPE, X_CRUSH}, {P_DRIVE, 45}, {P_WET, 30}, {P_T1, 4}, {P_FB1, 100}, {P_DLTONE, 90},
+        {P_RSIZE, 55}, {P_RMIX, 75}, {P_WIDTH, 25}, END}},
+    {"CIRCUIT BENT", {
+        {P_WAVE1, W_SQR}, {P_PW, 20}, {P_SYNC, S_23}, {P_OSC2, 31}, {P_OSC3, -5}, {P_FM, 75}, {P_XMOD, 60}, {P_CHAOS, 60},
+        {P_NOISE, 45}, {P_NTYPE, N_METAL}, {P_CUTOFF, 112}, {P_RES, 30}, {P_ATK, 0}, {P_SUS, 100},
+        {P_RRATE, 85}, {P_RDEPTH, 80}, {P_RSMOOTH, 0}, {P_RDEST, D_FM},
+        {P_L1RATE, 90}, {P_L1DEPTH, 60}, {P_L1WAVE, LW_SQR}, {P_L1DEST, D_OSC2},
+        {P_DTYPE, X_DECIM}, {P_DRIVE, 50}, {P_WET, 25}, {P_T1, 20}, {P_FB1, 80},
+        {P_RSIZE, 35}, {P_RMIX, 75}, {P_WIDTH, 25}, END}},
+    {"BUZZ GATE", {
+        {P_OSC1, -24}, {P_WAVE1, W_SAW}, {P_WAVE2, W_SQR}, {P_OSC2, -12}, {P_LVL1, 80}, {P_LVL2, 70}, {P_SUB, 60},
+        {P_NOISE, 60}, {P_NTYPE, N_METAL}, {P_CUTOFF, 112}, {P_RES, 40}, {P_ATK, 0}, {P_SUS, 100}, {P_REL, 30},
+        {P_L1RATE, 121}, {P_L1DEPTH, 85}, {P_L1WAVE, LW_SQR}, {P_L1DEST, D_LEVEL},
+        {P_RRATE, 68}, {P_RDEPTH, 60}, {P_RSMOOTH, 0}, {P_RDEST, D_CUTOFF},
+        {P_L2RATE, 50}, {P_L2DEPTH, 50}, {P_L2WAVE, LW_SAW}, {P_L2DEST, D_NOISE},
+        {P_DTYPE, X_HARD}, {P_DRIVE, 85}, {P_RSIZE, 30}, {P_RMIX, 75}, {P_WIDTH, 20}, END}},
+    {"FEEDBACK WHISTLE", {
+        {P_LVL1, 25}, {P_WAVE1, W_SINE}, {P_LVL2, 0}, {P_LVL3, 0}, {P_NOISE, 80}, {P_NTYPE, N_PINK}, {P_ATK, 0},
+        {P_SUS, 100}, {P_FTYPE, F_BP}, {P_CUTOFF, 92}, {P_RES, 97},
+        {P_T1, 40}, {P_FB1, 90}, {P_T2, 55}, {P_FB2, 85}, {P_XFB, 30}, {P_DMODE, DM_PARALLEL}, {P_DLTONE, 95},
+        {P_WET, 45}, {P_MOD1, 40}, {P_MOD2, 60},
+        {P_L1RATE, 30}, {P_L1DEPTH, 25}, {P_L1WAVE, LW_TRI}, {P_L1DEST, D_CUTOFF},
+        {P_RRATE, 74}, {P_RDEPTH, 45}, {P_RSMOOTH, 0}, {P_RDEST, D_CUTOFF},
+        {P_DTYPE, X_SOFT}, {P_DRIVE, 60}, {P_RSIZE, 45}, {P_RMIX, 75}, {P_WIDTH, 25}, END}},
+    {"HARSH WALL", {
+        {P_OSC1, -12}, {P_WAVE1, W_SAW}, {P_WAVE2, W_SAW}, {P_OSC2, 1}, {P_DETUNE, 60}, {P_FM, 90}, {P_XMOD, 90},
+        {P_RING, 50}, {P_CHAOS, 100}, {P_NOISE, 85}, {P_NTYPE, N_PINK}, {P_CUTOFF, 116}, {P_RES, 60}, {P_ATK, 0},
+        {P_SUS, 100}, {P_RRATE, 60}, {P_RDEPTH, 70}, {P_RSMOOTH, 0}, {P_RDEST, D_DRIVE},
+        {P_L1RATE, 100}, {P_L1DEPTH, 35}, {P_L1WAVE, LW_RAND}, {P_L1DEST, D_CUTOFF},
+        {P_DTYPE, X_FUZZ}, {P_DRIVE, 100}, {P_DTONE, 92},
+        {P_WET, 35}, {P_DMODE, DM_SERIES}, {P_T1, 30}, {P_FB1, 95}, {P_T2, 45}, {P_FB2, 90}, {P_XFB, 40},
+        {P_RSIZE, 50}, {P_RMIX, 75}, {P_WIDTH, 30}, END}},
 };
 #define AB_NFACTORY ((uint32_t)(sizeof AB_FACTORY / sizeof AB_FACTORY[0]))
 
