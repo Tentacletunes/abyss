@@ -35,6 +35,7 @@ typedef struct {
     volatile uint8_t vlead;      /* the voice started last: the envelope that modulates the shared parts */
     volatile uint32_t spq;       /* MIDI clock: samples a quarter note (0: no clock) */
     volatile uint8_t clk_start;  /* counts MIDI START: the LFOs restart on the beat */
+    volatile uint8_t quiet;      /* 1: the output fades out (around a flash erase), 0: back in */
 } ab_ctl_t;
 
 static ab_ctl_t ab;
@@ -66,6 +67,8 @@ static struct {
     int32_t crk;                 /* CRACKLE: the decaying impulse */
     int32_t dtone, hold;         /* DRIVE: its tone filter; DECIMATE's held sample */
     uint32_t hold_n;
+    int32_t dtone2, hold2;       /* DRIVE on the right channel (after the delays or the reverb) */
+    uint32_t hold_n2;
     uint32_t wc;                 /* delays: samples written (full rate; the lines store every other one) */
     int32_t acc[2];              /* delays: the pair being averaged into one stored sample */
     uint32_t dcur[2];            /* delays: the time now, half-rate samples Q16 (it glides: the PT2399 pitch bend) */
@@ -75,6 +78,7 @@ static struct {
     int16_t haas[512];           /* WIDTH: the dry signal 10 ms ago, to spread it */
     uint32_t haas_w;
     uint8_t clk_seen;            /* the MIDI START count last acted on */
+    int32_t outg;                /* the output's fade, 0 .. 32768 (32768: untouched) */
 } st;
 
 /* one block's shared signals, per sample: white noise (CHAOS), the noise into the voices, the voices' sum */
@@ -196,6 +200,7 @@ static void ab_env_block(ab_voice_t *v, uint32_t gate, uint32_t trig)
 }
 
 /* ---------------------------------------------------------------- engine --- */
+static void rv_init(void);
 static void dsp_init(void)
 {
     uint32_t i;
@@ -218,6 +223,7 @@ static void dsp_init(void)
         st.v[i].f_cur = AB_CUT_F[AB_P[P_CUTOFF].def];
     }
     st.clk_seen = ab.clk_start;
+    rv_init();
     for (i = 0; i < P_COUNT; i++)
         ab.p[i] = AB_P[i].def;
     ab.note = 69;
@@ -227,6 +233,8 @@ static void dsp_init(void)
     st.rng = 0x2545F491u;
     st.lfsr = 1u;
     st.lvl = 32767;
+    st.outg = 32768;
+    ab.quiet = 0;
 }
 
 /* the frequency OSC 1 plays now, in 0.1 Hz (the screen's FREQUENCY) */
@@ -360,6 +368,155 @@ static __attribute__((noinline)) void ab_voice_run(ab_voice_t *v, const ab_vblk_
     }
 }
 
+
+/* ---------------------------------------------------------------- reverb --- */
+/* REVERB (NYMA's): a big modulated space. The input (mono) is smeared by four allpass diffusers (more as SIZE
+ * grows), then feeds an eight-line feedback delay network (Hadamard mixing, a damping low-pass in each line, four
+ * lines' lengths slowly wobbling: MOD). SIZE sets the loop gains for a decay of 0.8 .. 60 s; at 100 it FREEZEs: no
+ * loss, no damping, no new input, so what is in it rings on. SHIMMER feeds the tail back an octave up. Runs at half
+ * rate (FS / 2): dark, cheap, long. */
+#define RV_PAD 48u                                   /* room for the wobble in each line */
+#define RV_AP_N 4u
+static const uint16_t RV_AP[RV_AP_N] = {211, 331, 563, 797};
+#define RV_LINES_N (1777u + 2129u + 2531u + 3011u + 3583u + 4271u + 5081u + 6037u + 8u * RV_PAD)
+#define RV_MEM (RV_LINES_N + 211u + 331u + 563u + 797u)
+static int16_t ab_rv_mem[RV_MEM] AB_POOL;
+#define SH_N 2048u                                   /* SHIMMER: 93 ms at half rate, two taps crossfaded */
+static int16_t ab_shim[SH_N] AB_POOL;
+static struct {
+    uint16_t off[8], size[8], wp[8];
+    uint16_t apoff[RV_AP_N], apw[RV_AP_N];
+    int32_t lp[8];
+    uint32_t lfo[4];
+    int32_t m[4];
+    int32_t prev_l, prev_r;
+    uint32_t sh_w, sh_p;
+    int32_t sh_lp, sh_dc;
+} rv;
+
+static void rv_init(void)
+{
+    uint32_t i, o = 0;
+    uint8_t *z = (uint8_t *)&rv;
+    for (i = 0; i < sizeof rv; i++)
+        z[i] = 0;
+    for (i = 0; i < 8u; i++) {
+        rv.off[i] = (uint16_t)o;
+        rv.size[i] = (uint16_t)(AB_RV_LEN[i] + RV_PAD);
+        o += rv.size[i];
+    }
+    for (i = 0; i < RV_AP_N; i++) {
+        rv.apoff[i] = (uint16_t)o;
+        o += RV_AP[i];
+    }
+    for (i = 0; i < RV_MEM; i++)
+        ab_rv_mem[i] = 0;
+    for (i = 0; i < SH_N; i++)
+        ab_shim[i] = 0;
+    for (i = 0; i < 4u; i++)
+        rv.lfo[i] = i * 0x40000000u;
+}
+
+static inline int32_t rv_shimmer(int32_t x)          /* the tail an octave up: a line read at twice the speed */
+{
+    uint32_t p = rv.sh_p, p2 = (p + SH_N / 2u) & (SH_N - 1u), w = rv.sh_w;
+    int32_t s1 = ab_shim[(w - (SH_N - p)) & (SH_N - 1u)], s2 = ab_shim[(w - (SH_N - p2)) & (SH_N - 1u)];
+    int32_t w1 = (int32_t)(p < SH_N / 2u ? p : SH_N - p) * 32, w2 = (int32_t)(p2 < SH_N / 2u ? p2 : SH_N - p2) * 32;
+    ab_shim[w & (SH_N - 1u)] = (int16_t)ab_clamp(x, -32767, 32767);
+    rv.sh_w = w + 1u;
+    rv.sh_p = (p + 1u) & (SH_N - 1u);
+    rv.sh_lp += (((s1 * w1 + s2 * w2) >> 15) - rv.sh_lp) >> 1;
+    rv.sh_dc += (rv.sh_lp * 256 - rv.sh_dc) >> 8;
+    return rv.sh_lp - (rv.sh_dc >> 8);
+}
+
+static inline void rv_tick(int32_t x, int32_t apg, int32_t ing, int32_t kd, const int32_t *g, int32_t sh, int32_t *yl, int32_t *yr)
+{
+    int32_t v = ab_clamp(x >> 1, -32767, 32767), s[8], h[8], a, b;
+    uint32_t j;
+    for (j = 0; j < RV_AP_N; j++) {                  /* the diffusers */
+        int16_t *buf = &ab_rv_mem[rv.apoff[j]];
+        uint32_t w = rv.apw[j];
+        int32_t z = buf[w], y = ab_clamp(z - ((apg * v) >> 15), -65535, 65535);
+        buf[w] = (int16_t)ab_clamp(v + ((apg * y) >> 15), -32767, 32767);
+        rv.apw[j] = (uint16_t)(w + 1u == RV_AP[j] ? 0u : w + 1u);
+        v = y;
+    }
+    for (j = 0; j < 8u; j++) {                       /* the lines' outputs, damped */
+        const int16_t *base = &ab_rv_mem[rv.off[j]];
+        int32_t size = rv.size[j], w = rv.wp[j];
+        if (j < 4u) {                                /* wobbling: a fractional read */
+            int32_t r = w * 256 - ((int32_t)AB_RV_LEN[j] * 256 + rv.m[j]), i0, i1, fr;
+            if (r < 0)
+                r += size * 256;
+            i0 = r >> 8;
+            fr = r & 255;
+            i1 = i0 + 1 == size ? 0 : i0 + 1;
+            s[j] = base[i0] + (((base[i1] - base[i0]) * fr) >> 8);
+        } else {
+            int32_t r = w - (int32_t)AB_RV_LEN[j];
+            if (r < 0)
+                r += size;
+            s[j] = base[r];
+        }
+        rv.lp[j] += ((s[j] - rv.lp[j]) * kd) >> 15;
+        h[j] = rv.lp[j];
+    }
+    for (j = 0; j < 8u; j += 2u) { a = h[j]; b = h[j + 1u]; h[j] = a + b; h[j + 1u] = a - b; }   /* Hadamard 8 */
+    for (j = 0; j < 8u; j += 4u) {
+        a = h[j]; b = h[j + 2u]; h[j] = a + b; h[j + 2u] = a - b;
+        a = h[j + 1u]; b = h[j + 3u]; h[j + 1u] = a + b; h[j + 3u] = a - b;
+    }
+    for (j = 0; j < 4u; j++) { a = h[j]; b = h[j + 4u]; h[j] = a + b; h[j + 4u] = a - b; }
+    for (j = 0; j < 8u; j++) {                       /* / sqrt 8, the loop gain, the input; written */
+        int16_t *base = &ab_rv_mem[rv.off[j]];
+        uint32_t w = rv.wp[j];
+        int32_t f = ab_clamp(((h[j] >> 2) * 11585) >> 13, -65535, 65535);
+        f = ((f >> 1) * g[j]) >> 14;
+        f += (j & 1u ? -v : v) * ing >> 15;
+        f += j & 2u ? -sh : sh;
+        base[w] = (int16_t)ab_clamp(f, -32767, 32767);
+        rv.wp[j] = (uint16_t)(w + 1u == rv.size[j] ? 0u : w + 1u);
+    }
+    *yl = (s[0] - s[2] + s[4] - s[6]) >> 1;
+    *yr = (s[1] - s[3] + s[5] - s[7]) >> 1;
+}
+
+static __attribute__((noinline)) void ab_reverb(int32_t *bl, int32_t *br, uint32_t n, int32_t mix)
+{
+    static const uint32_t LFO_INC[4] = {1270000u, 1760000u, 2150000u, 2900000u};   /* ~0.1 .. 0.25 Hz a block */
+    int32_t size = ab_clamp(ab.p[P_RSIZE], 0, 100), freeze = size == 100;
+    int32_t g[8], kd, apg, ing, dry, wet, depth, mk, shim = ab_clamp(ab.p[P_RSHIM], 0, 100) * 98;
+    uint32_t i, j;
+    for (j = 0; j < 8u; j++)
+        g[j] = AB_RV_G[size * 8 + (int32_t)j];
+    kd = freeze ? 32767 : AB_RV_DAMP[ab_clamp(ab.p[P_RTONE], 0, 100)];
+    apg = 16384 + size * 72;                         /* diffusion 0.5 .. 0.72: bigger blooms more */
+    ing = freeze ? 0 : 9000;
+    depth = ab_clamp(ab.p[P_RMOD], 0, 100) * 22 * 256 / 100;   /* up to +-22 samples (1 ms) */
+    for (j = 0; j < 4u; j++) {
+        rv.lfo[j] += LFO_INC[j];
+        rv.m[j] = (AB_SINE[rv.lfo[j] >> 22] * depth) >> 15;
+    }
+    mk = 445 + (95 - (size < 95 ? size : 95)) * 8;   /* the wet's makeup, Q8 */
+    dry = mix <= 50 ? 32767 : (100 - mix) * 32767 / 50;
+    wet = mix >= 50 ? 32767 : mix * 32767 / 50;
+    for (i = 0; i < n; i += 2u) {
+        int32_t yl, yr, x = (bl[i] + br[i] + bl[i + 1u] + br[i + 1u]) >> 2;
+        int32_t sh = shim ? (rv_shimmer((rv.prev_l + rv.prev_r) >> 1) * shim) >> 15 : 0;
+        rv_tick(x, apg, ing, kd, g, freeze ? 0 : sh, &yl, &yr);
+        for (j = 0; j < 2u; j++) {                   /* back to full rate: halfway, then the new sample */
+            int32_t wl = j ? yl : (rv.prev_l + yl) >> 1, wr = j ? yr : (rv.prev_r + yr) >> 1;
+            wl = ab_clamp((wl * mk) >> 8, -65535, 65535);
+            wr = ab_clamp((wr * mk) >> 8, -65535, 65535);
+            bl[i + j] = ab_clamp(((bl[i + j] * dry) >> 15) + ((wl * wet) >> 15), -65535, 65535);
+            br[i + j] = ab_clamp(((br[i + j] * dry) >> 15) + ((wr * wet) >> 15), -65535, 65535);
+        }
+        rv.prev_l = yl;
+        rv.prev_r = yr;
+    }
+}
+
 /* the destinations each voice's own envelope moves (ENV MOD); the others follow the voice started last */
 #define AB_VOICE_DEST(d) ((d) == D_PITCH || (d) == D_OSC2 || (d) == D_CUTOFF || (d) == D_RES || (d) == D_FM)
 
@@ -457,6 +614,12 @@ static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L
     l1 = ab_clamp(32767 - (dsum_lvl >> 1) + (gm[D_LEVEL] >> 1), 0, 32767);
     st.lvl = l1;
     master = ab.master;
+    if (ab.quiet)                                /* a soft dip around a flash erase: ~12 ms out, ~23 ms back */
+        st.outg = st.outg > 2048 ? st.outg - 2048 : 0;
+    else if (st.outg < 32768)
+        st.outg = st.outg + 1024 < 32768 ? st.outg + 1024 : 32768;
+    if (st.outg < 32768)
+        master = (master * st.outg) >> 15;
     pg = POLY_G[nv];
 
     /* ---- each voice's block ---- */
@@ -622,80 +785,108 @@ static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L
     width = ab.p[P_WIDTH];
     haas_k = width > 50 ? (width - 50) * 229 : 0;   /* 100: 0.35 */
 
-    /* ---- audio rate: the voices' sum through LEVEL, DRIVE, the DELAYS, WIDTH ---- */
-    for (i = 0; i < n; i++) {
-        int32_t x = ab_sum[i], e;
-        if (nv > 1u)                             /* (each voice <= 65535: four fit) */
-            x = ((x >> 2) * pg) >> 13;
-        x = ab_clamp(x, -65535, 65535);
-        e = l0 + (((l1 - l0) * (int32_t)i) >> 5);  /* LEVEL modulation, ramped */
-        x = (x * e) >> 15;
-
-        /* DRIVE: the pedal after the voice */
-        {
-            int32_t v = (x * dg) >> 8, y;
-            switch (dtype) {
-            case X_SOFT: y = ab_softclip(v); break;
-            case X_HARD: y = ab_clamp(v, -32767, 32767); break;
-            case X_FOLD: {                       /* a triangle fold: over the top, back down */
-                int32_t u = (v + 32768) & 0x1FFFF;
-                y = u < 65536 ? u - 32768 : 98304 - u;
-                break;
-            }
-            case X_FUZZ:                         /* asymmetric: round on top, flat at the bottom (LM386-ish) */
-                y = v > 0 ? ab_softclip(v) : (v < -22000 ? -22000 : v);
-                break;
-            case X_CRUSH: y = (ab_clamp(x, -32767, 32767) >> dsh) * (1 << dsh); break;
-            default:                             /* DECIMATE */
-                if (++st.hold_n >= dhold) {
-                    st.hold_n = 0;
-                    st.hold = x;
-                }
-                y = st.hold;
-                break;
-            }
-            y = ab_clamp(y, -65535, 65535);
-            st.dtone += ((y - st.dtone) * dtk) >> 14;
-            x = ((x * ddry) >> 15) + ((st.dtone * dwet) >> 15);
+    /* ---- audio rate: the voices' sum through LEVEL, then DRIVE, the DELAYS and the REVERB in the FX ORDER (one
+     * block at a time, stereo), then WIDTH. Until the delays or the reverb make it stereo the signal is mono and
+     * DRIVE runs once (L = R): the order DRV > DLY > REV with REVERB MIX 0 is the sound of 1.0 bit for bit ---- */
+    {
+        static int32_t bl[AB_BLOCK], br[AB_BLOCK], hx[AB_BLOCK];
+        uint32_t stage, mono = 1u, ord = (uint32_t)ab_clamp(ab.p[P_FXORDER], 0, 5);
+        int32_t rmix = ab_clamp(ab.p[P_RMIX] + ((gm[D_RMIX] * 50) >> 15), 0, 100);
+        for (i = 0; i < n; i++) {
+            int32_t x = ab_sum[i], e;
+            if (nv > 1u)                         /* (each voice <= 65535: four fit) */
+                x = ((x >> 2) * pg) >> 13;
+            x = ab_clamp(x, -65535, 65535);
+            e = l0 + (((l1 - l0) * (int32_t)i) >> 5);   /* LEVEL modulation, ramped */
+            bl[i] = br[i] = (x * e) >> 15;
+            hx[i] = 0;
         }
-
-        /* DELAYS: two lines, each with its feedback; SERIES feeds 1 into 2 (APTBS), PARALLEL gives both the
-         * voice. CROSS FEEDBACK sends each back into the other. The feedback path is darkened (TONE), DC-blocked
-         * and soft-clipped as it is written: above 100 % it runs away into a bounded roar, never past full scale */
-        {
-            int32_t wv[2], in[2], L, R;
-            uint32_t q;
-            for (q = 0; q < 2u; q++) {
-                uint32_t rp, idx;
-                int32_t a, b;
-                st.dcur[q] += (uint32_t)((int32_t)(tgt[q] - st.dcur[q]) >> 11);   /* the time glides */
-                rp = (st.wc << 15) - st.dcur[q];
-                idx = (rp >> 16) & (AB_DL_N - 1u);
-                a = ab_dl[q][idx];
-                b = ab_dl[q][(idx + 1u) & (AB_DL_N - 1u)];
-                wv[q] = a + (((b - a) * (int32_t)((rp >> 1) & 0x7FFFu)) >> 15);
-            }
-            in[0] = x + ((wv[0] * fb[0]) >> 15) + ((wv[1] * xfb) >> 15);
-            in[1] = (dmode == DM_SERIES ? wv[0] : x + ((wv[0] * xfb) >> 15)) + ((wv[1] * fb[1]) >> 15);
-            for (q = 0; q < 2u; q++) {
-                int32_t v = ab_clamp(in[q], -65535, 65535);
-                st.ftone[q] += ((v - st.ftone[q]) * ltk) >> 14;
-                v = st.ftone[q] - (st.dc[q] >> 8);       /* (the blocker's state in Q8: no dead band) */
-                st.dc[q] += (st.ftone[q] * 256 - st.dc[q]) >> 10;
-                st.acc[q] += ab_softclip(v);
-                if (st.wc & 1u) {
-                    ab_dl[q][(st.wc >> 1) & (AB_DL_N - 1u)] = (int16_t)ab_clamp(st.acc[q] >> 1, -32767, 32767);
-                    st.acc[q] = 0;
+        for (stage = 0; stage < 3u; stage++) {
+            uint32_t fx = AB_FXORD[ord][stage];
+            if (fx == 0u) {                      /* DRIVE: the pedal */
+                uint32_t ch;
+                for (ch = 0; ch < (mono ? 1u : 2u); ch++) {
+                    int32_t *b = ch ? br : bl, *tone = ch ? &st.dtone2 : &st.dtone, *hold = ch ? &st.hold2 : &st.hold;
+                    uint32_t *hn = ch ? &st.hold_n2 : &st.hold_n;
+                    for (i = 0; i < n; i++) {
+                        int32_t x = b[i], v = (x * dg) >> 8, y;
+                        switch (dtype) {
+                        case X_SOFT: y = ab_softclip(v); break;
+                        case X_HARD: y = ab_clamp(v, -32767, 32767); break;
+                        case X_FOLD: {                   /* a triangle fold: over the top, back down */
+                            int32_t u = (v + 32768) & 0x1FFFF;
+                            y = u < 65536 ? u - 32768 : 98304 - u;
+                            break;
+                        }
+                        case X_FUZZ:                     /* asymmetric: round on top, flat at the bottom (LM386-ish) */
+                            y = v > 0 ? ab_softclip(v) : (v < -22000 ? -22000 : v);
+                            break;
+                        case X_CRUSH: y = (ab_clamp(x, -32767, 32767) >> dsh) * (1 << dsh); break;
+                        default:                         /* DECIMATE */
+                            if (++*hn >= dhold) {
+                                *hn = 0;
+                                *hold = x;
+                            }
+                            y = *hold;
+                            break;
+                        }
+                        y = ab_clamp(y, -65535, 65535);
+                        *tone += ((y - *tone) * dtk) >> 14;
+                        b[i] = ((x * ddry) >> 15) + ((*tone * dwet) >> 15);
+                    }
                 }
+                if (mono)
+                    for (i = 0; i < n; i++)
+                        br[i] = bl[i];
+            } else if (fx == 1u) {               /* DELAYS: two lines, each with its feedback; SERIES feeds 1 into 2
+                                                  * (APTBS), PARALLEL gives both the input. CROSS FEEDBACK sends each
+                                                  * back into the other. The feedback path is darkened (TONE),
+                                                  * DC-blocked and soft-clipped as it is written: above 100 % it runs
+                                                  * away into a bounded roar, never past full scale */
+                for (i = 0; i < n; i++) {
+                    int32_t wv[2], in[2], x = ab_clamp((bl[i] + br[i]) >> 1, -65535, 65535);
+                    uint32_t q;
+                    for (q = 0; q < 2u; q++) {
+                        uint32_t rp, idx;
+                        int32_t a, b;
+                        st.dcur[q] += (uint32_t)((int32_t)(tgt[q] - st.dcur[q]) >> 11);   /* the time glides */
+                        rp = (st.wc << 15) - st.dcur[q];
+                        idx = (rp >> 16) & (AB_DL_N - 1u);
+                        a = ab_dl[q][idx];
+                        b = ab_dl[q][(idx + 1u) & (AB_DL_N - 1u)];
+                        wv[q] = a + (((b - a) * (int32_t)((rp >> 1) & 0x7FFFu)) >> 15);
+                    }
+                    in[0] = x + ((wv[0] * fb[0]) >> 15) + ((wv[1] * xfb) >> 15);
+                    in[1] = (dmode == DM_SERIES ? wv[0] : x + ((wv[0] * xfb) >> 15)) + ((wv[1] * fb[1]) >> 15);
+                    for (q = 0; q < 2u; q++) {
+                        int32_t v = ab_clamp(in[q], -65535, 65535);
+                        st.ftone[q] += ((v - st.ftone[q]) * ltk) >> 14;
+                        v = st.ftone[q] - (st.dc[q] >> 8);       /* (the blocker's state in Q8: no dead band) */
+                        st.dc[q] += (st.ftone[q] * 256 - st.dc[q]) >> 10;
+                        st.acc[q] += ab_softclip(v);
+                        if (st.wc & 1u) {
+                            ab_dl[q][(st.wc >> 1) & (AB_DL_N - 1u)] = (int16_t)ab_clamp(st.acc[q] >> 1, -32767, 32767);
+                            st.acc[q] = 0;
+                        }
+                    }
+                    st.wc++;
+                    hx[i] = x;                           /* (WIDTH spreads what went into the delays) */
+                    bl[i] = ((bl[i] * wdry) >> 15) + (((((wv[0] * gl[0]) >> 15) + ((wv[1] * gl[1]) >> 15)) * wwet) >> 15);
+                    br[i] = ((br[i] * wdry) >> 15) + (((((wv[0] * gr[0]) >> 15) + ((wv[1] * gr[1]) >> 15)) * wwet) >> 15);
+                }
+                mono = 0;
+            } else if (rmix || ab.p[P_RSIZE] >= 100) {   /* REVERB (silent at MIX 0 unless frozen) */
+                ab_reverb(bl, br, n, rmix);
+                mono = 0;
             }
-            st.wc++;
-            L = ((x * wdry) >> 15) + (((((wv[0] * gl[0]) >> 15) + ((wv[1] * gl[1]) >> 15)) * wwet) >> 15);
-            R = ((x * wdry) >> 15) + (((((wv[0] * gr[0]) >> 15) + ((wv[1] * gr[1]) >> 15)) * wwet) >> 15);
+        }
+        for (i = 0; i < n; i++) {
+            int32_t L = bl[i], R = br[i], x;
             {   /* WIDTH: 0 mono, 50 as it is, 100 the sides doubled and the dry voice spread by its own echo 10 ms
                  * later, added on one side and taken off the other (it cancels in mono) */
                 int32_t mid = (L + R) >> 1, side = (L - R) >> 1, h;
                 side = (side * width) / 50;
-                st.haas[st.haas_w & 511u] = (int16_t)ab_clamp(x, -32767, 32767);
+                st.haas[st.haas_w & 511u] = (int16_t)ab_clamp(hx[i], -32767, 32767);
                 h = (st.haas[(st.haas_w - 441u) & 511u] * haas_k) >> 15;
                 st.haas_w++;
                 L = mid + side + h;
@@ -706,12 +897,12 @@ static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L
             out[2u * i] = L;
             out[2u * i + 1u] = R;
             x = (L + R) >> 1;
+            if (i & 1u)
+                ab_scope[ab_scope_w++ & (AB_SCOPE_N - 1u)] = (int16_t)x;
+            if (x < 0)
+                x = -x;
+            if (x > ab_peak)
+                ab_peak = x;
         }
-        if (i & 1u)
-            ab_scope[ab_scope_w++ & (AB_SCOPE_N - 1u)] = (int16_t)x;
-        if (x < 0)
-            x = -x;
-        if (x > ab_peak)
-            ab_peak = x;
     }
 }

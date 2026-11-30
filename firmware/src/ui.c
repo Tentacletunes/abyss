@@ -24,8 +24,8 @@
 /* ------------------------------------------------------------- pages --- */
 /* One topic a page, four parameters on K1..K4. HOME steps through the pages, SELECT turns through them; the left
  * knobs keep one job each everywhere: SELECT the page, ALGORITHM the filter, PRESETS (Milestone 5) the presets */
-enum { PG_OSC1, PG_OSC2, PG_OSC3, PG_NOISE, PG_CROSS, PG_FILTER, PG_ENV, PG_DRIVE, PG_DLY1, PG_DLY2, PG_DLYS,
-       PG_LFO1, PG_LFO2, PG_RAND, PG_ENVMOD, PG_VOICE, PG_OUT, PG_PRESET, PG_COUNT };
+enum { PG_OSC1, PG_OSC2, PG_OSC3, PG_NOISE, PG_CROSS, PG_FILTER, PG_ENV, PG_DRIVE, PG_DLY1, PG_DLY2, PG_DLYS, PG_REVERB, PG_CHAIN,
+       PG_LFO1, PG_LFO2, PG_RAND, PG_ENVMOD, PG_VOICE, PG_OUT, PG_MIDI, PG_PRESET, PG_COUNT };
 #define PG_CYCLE PG_PRESET                /* HOME and SELECT go round the pages before this one */
 typedef struct {
     const char *tag;                      /* the page's name, top right */
@@ -45,12 +45,15 @@ static const page_t PAGES[PG_COUNT] = {
     [PG_DLY1] = {"DELAY 1", {P_T1, P_FB1, P_MOD1, P_PAN1}, 0},
     [PG_DLY2] = {"DELAY 2", {P_T2, P_FB2, P_MOD2, P_PAN2}, 0},
     [PG_DLYS] = {"DELAYS", {P_WET, P_XFB, P_DLTONE, P_DMODE}, 0},
+    [PG_REVERB] = {"REVERB", {P_RSIZE, P_RTONE, P_RMOD, P_RMIX}, 0},
+    [PG_CHAIN] = {"FX CHAIN", {P_FXORDER, P_RSHIM, -1, -1}, 0},
     [PG_LFO1] = {"LFO 1", {P_L1RATE, P_L1DEPTH, P_L1WAVE, P_L1DEST}, 0},
     [PG_LFO2] = {"LFO 2", {P_L2RATE, P_L2DEPTH, P_L2WAVE, P_L2DEST}, 0},
     [PG_RAND] = {"RANDOM", {P_RRATE, P_RDEPTH, P_RSMOOTH, P_RDEST}, 0},
     [PG_ENVMOD] = {"ENV MOD", {P_EDEST, P_EAMT, P_VELS, -1}, 0},
     [PG_VOICE] = {"VOICE", {P_VOICES, P_VSPREAD, P_GLIDE, -1}, 0},
-    [PG_OUT] = {"OUTPUT", {P_WIDTH, P_MIDICH, P_BEND, P_CLOCK}, 0},
+    [PG_OUT] = {"OUTPUT", {P_WIDTH, -1, -1, -1}, 0},
+    [PG_MIDI] = {"MIDI", {P_MIDICH, P_BEND, P_CLOCK, P_CCOUT}, 0},
     [PG_PRESET] = {"PRESETS", NONE4, 0},   /* (its own drawing: the sound's name, SAVE TO) */
 };
 
@@ -196,6 +199,46 @@ static void note_release(uint32_t n)
 static uint32_t key_note(uint32_t k) { return 53u + k + (uint32_t)(ui.octave * 12); }   /* key 0 = F3 */
 
 /* ------------------------------------------------------------- input --- */
+/* every parameter's own CC (v1.1; the old ones kept: 1, 5, 70-74, 91). CC OUT sends a knob's turn on it */
+static const uint8_t CC_MAP[][2] = {
+    {1, P_L1DEPTH}, {5, P_GLIDE},
+    {20, P_OSC1}, {21, P_WAVE1}, {22, P_LVL1}, {23, P_SUB}, {24, P_OSC2}, {25, P_WAVE2}, {26, P_LVL2}, {27, P_DETUNE},
+    {28, P_OSC3}, {29, P_WAVE3}, {30, P_LVL3}, {31, P_PW},
+    {46, P_L1RATE}, {47, P_L1WAVE}, {48, P_L1DEST}, {49, P_L2RATE}, {50, P_L2DEPTH}, {51, P_L2WAVE}, {52, P_L2DEST},
+    {53, P_RRATE}, {54, P_RDEPTH}, {55, P_RSMOOTH}, {56, P_RDEST}, {57, P_EDEST}, {58, P_EAMT}, {59, P_VELS},
+    {60, P_VOICES}, {61, P_VSPREAD}, {62, P_WIDTH},
+    {70, P_DRIVE}, {71, P_RES}, {72, P_REL}, {73, P_ATK}, {74, P_CUTOFF},
+    {75, P_NOISE}, {76, P_NTYPE}, {77, P_CHAOS}, {78, P_MIX}, {79, P_FM}, {80, P_XMOD}, {81, P_RING}, {82, P_SYNC},
+    {83, P_ENVF}, {84, P_FTYPE}, {85, P_DEC}, {86, P_SUS}, {87, P_DTYPE}, {88, P_DTONE}, {89, P_DMIX},
+    {91, P_WET},
+    {102, P_T1}, {103, P_FB1}, {104, P_MOD1}, {105, P_PAN1}, {106, P_T2}, {107, P_FB2}, {108, P_MOD2}, {109, P_PAN2},
+    {110, P_XFB}, {111, P_DLTONE}, {112, P_DMODE},
+    {113, P_RSIZE}, {114, P_RTONE}, {115, P_RMOD}, {116, P_RMIX}, {117, P_RSHIM}, {118, P_FXORDER},
+};
+#define CC_N (sizeof CC_MAP / sizeof CC_MAP[0])
+static int32_t cc_param(uint32_t cc)
+{
+    uint32_t i;
+    for (i = 0; i < CC_N; i++)
+        if (CC_MAP[i][0] == cc)
+            return CC_MAP[i][1];
+    return -1;
+}
+static void cc_send(int32_t pi)                    /* CC OUT: the value as 0..127, on the MIDI CHANNEL (OMNI: 1) */
+{
+    const ab_param_t *p = &AB_P[pi];
+    uint32_t i, ch = ab.p[P_MIDICH] ? (uint32_t)ab.p[P_MIDICH] - 1u : 0u, v;
+    if (!ab.p[P_CCOUT])
+        return;
+    for (i = 0; i < CC_N; i++)
+        if (CC_MAP[i][1] == pi)
+            break;
+    if (i == CC_N)
+        return;
+    v = (uint32_t)(((ab.p[pi] - p->min) * 127 + (p->max - p->min) / 2) / (p->max - p->min));
+    midi_out_event(0x0Bu | (0xB0u | ch) << 8 | (uint32_t)CC_MAP[i][0] << 16 | (v & 0x7Fu) << 24);
+}
+
 static void param_step(int32_t pi, int32_t d)
 {
     const ab_param_t *p = &AB_P[pi];
@@ -204,8 +247,10 @@ static void param_step(int32_t pi, int32_t d)
     ui.touched_ms = fm1_ms;
     if (ab_is_setting((uint32_t)pi))
         set_mark();                                /* (MIDI CH, BEND: kept over a power-off) */
-    else
+    else {
         ui.pr_edited = 1;
+        cc_send(pi);
+    }
 }
 
 static void page_go(uint32_t pg)
@@ -222,8 +267,8 @@ static void button(uint32_t b)
     case BT_LFO:                                   /* LFO 1 -> LFO 2 -> RANDOM -> ENV MOD */
         page_go(ui.page == PG_LFO1 ? PG_LFO2 : ui.page == PG_LFO2 ? PG_RAND : ui.page == PG_RAND ? PG_ENVMOD : PG_LFO1);
         break;
-    case BT_FX:                                    /* DRIVE -> DELAY 1 -> DELAY 2 -> DELAYS */
-        page_go(ui.page >= PG_DRIVE && ui.page < PG_DLYS ? ui.page + 1u : PG_DRIVE);
+    case BT_FX:                                    /* DRIVE -> DELAY 1 -> DELAY 2 -> DELAYS -> REVERB -> FX CHAIN */
+        page_go(ui.page >= PG_DRIVE && ui.page < PG_CHAIN ? ui.page + 1u : PG_DRIVE);
         break;
     case BT_SAVE:                                  /* PRESETS; on it, SAVE stores the sound in the slot chosen */
         if (ui.page != PG_PRESET) {
@@ -265,9 +310,10 @@ static void button(uint32_t b)
 /* a CC (0..127) onto parameter pi's whole range */
 static void cc_set(int32_t pi, uint32_t v)
 {
-    const ab_param_t *p = &AB_P[pi];
+    const ab_param_t *p;
     if (pi < 0)
         return;
+    p = &AB_P[pi];
     ab.p[pi] = (int16_t)(p->min + ((int32_t)v * (p->max - p->min) + 63) / 127);
     if (!ab_is_setting((uint32_t)pi))
         ui.pr_edited = 1;
@@ -336,8 +382,6 @@ static void midi_poll(void)
             break;
         case 0xB0u:
             switch (d1) {
-            case 1u: cc_set(P_L1DEPTH, d2); break;
-            case 5u: cc_set(P_GLIDE, d2); break;
             case 16u: case 17u: case 18u: case 19u:
                 cc_set(PAGES[ui.page].slot[d1 - 16u], d2);
                 break;
@@ -353,18 +397,15 @@ static void midi_poll(void)
                     ui.sus_bits[0] = ui.sus_bits[1] = ui.sus_bits[2] = ui.sus_bits[3] = 0;
                 }
                 break;
-            case 70u: cc_set(P_DRIVE, d2); break;
-            case 71u: cc_set(P_RES, d2); break;
-            case 72u: cc_set(P_REL, d2); break;
-            case 73u: cc_set(P_ATK, d2); break;
-            case 74u: cc_set(P_CUTOFF, d2); break;
-            case 91u: cc_set(P_WET, d2); break;
             case 120u: case 123u:                  /* all sound / notes off */
                 ui.nstack = 0;
                 ui.sus = 0;
                 ui.sus_bits[0] = ui.sus_bits[1] = ui.sus_bits[2] = ui.sus_bits[3] = 0;
                 voice_update(0);
                 poly_all_off();
+                break;
+            default:
+                cc_set(cc_param(d1), d2);
                 break;
             }
             break;
@@ -456,8 +497,8 @@ static void gfx_poll(void)                     /* (not before the main loop: the
 static void ui_leds(void)
 {
     static const uint8_t PAGE_BTN[PG_COUNT] = {BT_HOME, BT_HOME, BT_HOME, BT_HOME, BT_HOME, BT_EDIT, BT_ENV,
-                                               BT_FX, BT_FX, BT_FX, BT_FX, BT_LFO, BT_LFO, BT_LFO, BT_LFO,
-                                               BT_HOME, BT_HOME, BT_SAVE};
+                                               BT_FX, BT_FX, BT_FX, BT_FX, BT_FX, BT_FX, BT_LFO, BT_LFO, BT_LFO, BT_LFO,
+                                               BT_HOME, BT_HOME, BT_HOME, BT_SAVE};
     uint32_t i;
     for (i = 0; i < 14u; i++) {
         uint32_t on = i == PAGE_BTN[ui.page] || (i == BT_PLAY && ab.drone) || (i == BT_GLO && ui.perf) ||
@@ -546,6 +587,19 @@ static void value_text(int32_t pi, char *num, char *unit, uint32_t brief)
     case FMT_BEND: put_u(num, (uint32_t)v); put_s(unit, brief ? "st" : " st"); break;
     case FMT_VOICES: if (v <= 1) put_s(num, "MONO"); else put_u(num, (uint32_t)v); break;
     case FMT_ONOFF: put_s(num, v ? "ON" : "OFF"); break;
+    case FMT_RSIZE:
+        if (v >= 100) { put_s(num, "FREEZE"); break; }
+        {
+            uint32_t t10 = AB_RV_RT10[v];
+            if (t10 < 100u) put_fix(num, t10, 10u, 1u); else put_u(num, (t10 + 5u) / 10u);
+            put_s(unit, brief ? "s" : " s");
+        }
+        break;
+    case FMT_RTONE:
+        if (v >= 100) { put_s(num, "OPEN"); break; }
+        hz_text(num, unit, AB_RV_DAMP_HZ[v] * 10u, brief);
+        break;
+    case FMT_ORDER: put_s(num, AB_FXORD_NAME[v]); break;
     case FMT_FTYPE: put_s(num, brief ? AB_FTYPE_BRIEF[v] : AB_FTYPE_NAME[v]); break;
     case FMT_DTYPE: put_s(num, brief ? AB_DTYPE_BRIEF[v] : AB_DTYPE_NAME[v]); break;
     case FMT_DMODE: put_s(num, AB_DMODE_NAME[v]); break;

@@ -30,6 +30,8 @@ enum {
     P_WIDTH, P_MIDICH, P_BEND,
     /* v1.0: VOICE page; MIDI clock sync (a setting) */
     P_VOICES, P_VSPREAD, P_GLIDE, P_CLOCK,
+    /* v1.1: REVERB, FX CHAIN; CC OUT (a setting) */
+    P_RSIZE, P_RTONE, P_RMOD, P_RMIX, P_RSHIM, P_FXORDER, P_CCOUT,
     P_COUNT
 };
 
@@ -37,7 +39,7 @@ enum { W_SINE, W_TRI, W_SAW, W_SQR, W_COUNT };
 enum { N_WHITE, N_PINK, N_BROWN, N_DIGI, N_METAL, N_CRACKLE, N_COUNT };
 enum { S_OFF, S_2, S_3, S_23, S_COUNT };                       /* hard sync of OSC 2 / 3 to OSC 1 */
 enum { LW_SINE, LW_TRI, LW_SQR, LW_SAW, LW_RAND, LW_COUNT };    /* LFO waves */
-enum { D_PITCH, D_OSC2, D_CUTOFF, D_RES, D_LEVEL, D_FM, D_NOISE, D_DRIVE, D_DTIME, D_FDBK, D_COUNT };   /* targets */
+enum { D_PITCH, D_OSC2, D_CUTOFF, D_RES, D_LEVEL, D_FM, D_NOISE, D_DRIVE, D_DTIME, D_FDBK, D_RMIX, D_COUNT };   /* targets */
 enum { F_LP, F_BP, F_HP, F_COUNT };                             /* filter types */
 enum { X_SOFT, X_HARD, X_FOLD, X_FUZZ, X_CRUSH, X_DECIM, X_COUNT };   /* distortion types */
 enum { DM_SERIES, DM_PARALLEL, DM_COUNT };                      /* the delays: one into the other (APTBS), or side by side */
@@ -60,6 +62,9 @@ enum {                       /* how a value reads on the screen */
     FMT_BEND,                /* semitones -> "2 st" */
     FMT_VOICES,              /* 1 MONO, 2..4 */
     FMT_ONOFF,               /* 0 OFF, 1 ON */
+    FMT_RSIZE,               /* 0..100 -> the reverb's decay "12 s"; 100 "FREEZE" */
+    FMT_RTONE,               /* 0..100 -> the reverb's damping "3.2 kHz"; 100 "OPEN" */
+    FMT_ORDER,               /* the FX chain's order "DRV>DLY>REV" */
 };
 
 typedef struct {
@@ -137,6 +142,13 @@ static const ab_param_t AB_P[P_COUNT] = {
     [P_VSPREAD] = {"VOICE SPREAD", "SPREAD", 0, 100, 0, FMT_CENT, 0},
     [P_GLIDE] = {"GLIDE", "GLIDE", 0, 100, 0, FMT_PCT, 0},
     [P_CLOCK] = {"MIDI CLOCK SYNC", "CLOCK", 0, 1, 0, FMT_ONOFF, 1},
+    [P_RSIZE] = {"REVERB SIZE", "SIZE", 0, 100, 60, FMT_RSIZE, 0},
+    [P_RTONE] = {"REVERB TONE", "TONE", 0, 100, 55, FMT_RTONE, 0},
+    [P_RMOD] = {"REVERB MOD", "MOD", 0, 100, 30, FMT_PCT, 0},
+    [P_RMIX] = {"REVERB MIX", "MIX", 0, 100, 0, FMT_PCT, 0},
+    [P_RSHIM] = {"SHIMMER", "SHIMMER", 0, 100, 0, FMT_PCT, 0},
+    [P_FXORDER] = {"FX ORDER", "ORDER", 0, 5, 0, FMT_ORDER, 1},
+    [P_CCOUT] = {"MIDI CC OUT", "CC OUT", 0, 1, 0, FMT_ONOFF, 1},
 };
 
 /* MIDI CLOCK SYNC: the knob's divisions, in 1/96 of a quarter note. LFO and RANDOM rates (slow .. fast), delay
@@ -150,6 +162,11 @@ static const uint16_t AB_DDIV_U[AB_DDIV_N] = {12, 16, 24, 32, 36, 48, 64, 72, 96
 static const char *const AB_DDIV_NAME[AB_DDIV_N] = {"1/32", "1/16T", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.",
                                                     "1/4", "1/2T", "1/4.", "1/2", "1/1"};
 
+/* FX CHAIN: the six orders of DRIVE (0), DELAYS (1), REVERB (2) */
+static const uint8_t AB_FXORD[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+static const char *const AB_FXORD_NAME[6] = {"DRV>DLY>REV", "DRV>REV>DLY", "DLY>DRV>REV", "DLY>REV>DRV",
+                                             "REV>DRV>DLY", "REV>DLY>DRV"};
+
 static const char *const AB_WAVE_NAME[W_COUNT] = {"SINE", "TRIANGLE", "SAW", "SQUARE"};
 static const char *const AB_WAVE_BRIEF[W_COUNT] = {"SIN", "TRI", "SAW", "SQR"};
 static const char *const AB_NOISE_NAME[N_COUNT] = {"WHITE", "PINK", "BROWN", "DIGITAL", "METAL", "CRACKLE"};
@@ -159,9 +176,9 @@ static const char *const AB_SYNC_BRIEF[S_COUNT] = {"OFF", "2", "3", "2+3"};
 static const char *const AB_LWAVE_NAME[LW_COUNT] = {"SINE", "TRIANGLE", "SQUARE", "SAW", "RANDOM"};
 static const char *const AB_LWAVE_BRIEF[LW_COUNT] = {"SIN", "TRI", "SQR", "SAW", "RND"};
 static const char *const AB_DEST_NAME[D_COUNT] = {"PITCH", "OSC 2 PITCH", "FILTER", "RESONANCE", "LEVEL", "FM",
-                                                  "NOISE", "DRIVE", "DELAY TIME", "FEEDBACK"};
+                                                  "NOISE", "DRIVE", "DELAY TIME", "FEEDBACK", "REVERB MIX"};
 static const char *const AB_DEST_BRIEF[D_COUNT] = {"PITCH", "OSC 2", "FILTER", "RES", "LEVEL", "FM", "NOISE", "DRIVE",
-                                                   "TIME", "FDBK"};
+                                                   "TIME", "FDBK", "REVERB"};
 static const char *const AB_FTYPE_NAME[F_COUNT] = {"LOW PASS", "BAND PASS", "HIGH PASS"};
 static const char *const AB_FTYPE_BRIEF[F_COUNT] = {"LP", "BP", "HP"};
 static const char *const AB_DTYPE_NAME[X_COUNT] = {"SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "DECIMATE"};
@@ -169,4 +186,4 @@ static const char *const AB_DTYPE_BRIEF[X_COUNT] = {"SOFT", "HARD", "FOLD", "FUZ
 static const char *const AB_DMODE_NAME[DM_COUNT] = {"SERIES", "PARALLEL"};
 
 /* settings, not sound: a preset load leaves them as they are */
-static int ab_is_setting(uint32_t i) { return i == P_MIDICH || i == P_BEND || i == P_CLOCK; }
+static int ab_is_setting(uint32_t i) { return i == P_MIDICH || i == P_BEND || i == P_CLOCK || i == P_CCOUT; }

@@ -108,12 +108,14 @@ static int pr_save(uint32_t k, const int16_t *p)
     pr.seq++;
     pr.np = P_COUNT;
     pr.sum = pr_sum(&pr, (uint32_t)((uint8_t *)&pr.sum - (uint8_t *)&pr));
-    f = irq_save();                            /* the erase stops everything for ~20 ms: silence, not a buzz */
+    audio_quiet();                             /* the erase stops everything for ~20 ms: faded out first */
+    f = irq_save();
     audio_silence();
     rc = FL_FAR(fl_erase4k_ram)(off, &took);
     irq_restore(f);
     if (!rc)
         rc = fl_write(off, (const uint8_t *)&pr, sizeof pr);
+    audio_resume();
     if (!rc)
         pr_sector = off;
     return rc;
@@ -197,8 +199,10 @@ static uint32_t set_boot(void)                 /* the entry to start with (0: fa
                 ab.p[P_MIDICH] = r[2];
             if (r[3] <= 24u)
                 ab.p[P_BEND] = r[3];
-            if (r[5] <= 1u && r[6] == (r[5] ^ 0xA5u))   /* (v1.0: MIDI CLOCK SYNC; older records: FF FF) */
-                ab.p[P_CLOCK] = r[5];
+            if (r[5] <= 3u && r[6] == (r[5] ^ 0xA5u)) {   /* (bit 0 CLOCK SYNC, v1.1 bit 1 CC OUT; older: FF FF) */
+                ab.p[P_CLOCK] = r[5] & 1u;
+                ab.p[P_CCOUT] = (r[5] >> 1) & 1u;
+            }
         }
     }
     return entry;                              /* full: erase before the next */
@@ -218,10 +222,12 @@ static void set_service(uint32_t entry)        /* main loop */
         return;
     set_dirty = 0;
     if (set_at + 8u > SET_END) {               /* full, or not ours: start the sector again */
+        audio_quiet();
         f = irq_save();
         audio_silence();
         FL_FAR(fl_erase4k_ram)(SET_SECT, &took);
         irq_restore(f);
+        audio_resume();
         set_at = 0;
     }
     r[0] = 0x5Au;
@@ -229,10 +235,38 @@ static void set_service(uint32_t entry)        /* main loop */
     r[2] = (uint8_t)ab.p[P_MIDICH];
     r[3] = (uint8_t)ab.p[P_BEND];
     r[4] = (uint8_t)(r[1] ^ r[2] ^ r[3] ^ 0x5Au);
-    r[5] = (uint8_t)ab.p[P_CLOCK];
+    r[5] = (uint8_t)(ab.p[P_CLOCK] | ab.p[P_CCOUT] << 1);
     r[6] = (uint8_t)(r[5] ^ 0xA5u);
     r[7] = 0xFFu;
     if (!fl_write(SET_SECT + set_at, r, 8))
         set_at += 8u;
 }
 static uint16_t pr_used(void) { return pr.used; }
+
+/* SAVE held at power-on, confirmed: the user sounds and the settings record erased (the boot log stays); ABYSS goes
+ * on as on its very first start: preset 1, the defaults. 0 = done */
+static int store_erase_all(void)
+{
+    static const uint32_t S[3] = {PR_SECT_A, PR_SECT_B, SET_SECT};
+    uint32_t i, took, f;
+    int rc = 0;
+    if (!flash_ok)
+        return -1;
+    for (i = 0; i < 3u; i++) {
+        fm1_wdt_feed();
+        f = irq_save();
+        audio_silence();
+        rc |= FL_FAR(fl_erase4k_ram)(S[i], &took);
+        irq_restore(f);
+    }
+    pr.used = 0;
+    pr.seq = 0;
+    pr_sector = 0;
+    set_at = 0;
+    set_dirty = 0;
+    ab.p[P_MIDICH] = AB_P[P_MIDICH].def;
+    ab.p[P_BEND] = AB_P[P_BEND].def;
+    ab.p[P_CLOCK] = AB_P[P_CLOCK].def;
+    ab.p[P_CCOUT] = AB_P[P_CCOUT].def;
+    return rc;
+}

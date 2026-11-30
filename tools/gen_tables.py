@@ -62,6 +62,23 @@ def main(out):
     L.append("static const uint32_t AB_DTIME_MS10[128] = {" + ",".join(f"{round(t * 10000)}u" for t in dt) + "};")
     ms = [round(1000 * 0.001 * (10000 ** (k / 127)) * 10) for k in range(128)]
     L.append("static const uint32_t AB_ENV_MS10[128] = {" + ",".join(f"{v}u" for v in ms) + "};")
+    # ---- REVERB (NYMA's): eight lines at half rate, ~80 .. 275 ms
+    FR = FS / 2
+    RV_LEN = [1777, 2129, 2531, 3011, 3583, 4271, 5081, 6037]
+    L.append("static const uint16_t AB_RV_LEN[8] = {" + ",".join(map(str, RV_LEN)) + "};")
+    def rt(k):                                  # SIZE 0..99 -> decay 0.8 .. 60 s; 100 = FREEZE
+        return 0.8 * (60 / 0.8) ** (k / 99)
+    g = []
+    for k in range(101):
+        for n in RV_LEN:
+            g.append(32767 if k == 100 else round(32767 * 10 ** (-3 * n / (FR * rt(k)))))
+    L.append("static const uint16_t AB_RV_G[101 * 8] = {" + ",".join(map(str, g)) + "};")
+    L.append("static const uint16_t AB_RV_RT10[101] = {" + ",".join(str(round(rt(k) * 10)) for k in range(101)) + "};")
+    def dhz(t):                                 # TONE 0..100 -> damping 500 Hz .. 10 kHz, 100 = open
+        return 500 * (10000 / 500) ** (t / 100)
+    L.append("static const uint16_t AB_RV_DAMP[101] = {" + ",".join(
+        str(32767 if t == 100 else min(32767, round(32768 * (1 - math.exp(-2 * math.pi * dhz(t) / FR))))) for t in range(101)) + "};")
+    L.append("static const uint32_t AB_RV_DAMP_HZ[101] = {" + ",".join(f"{round(dhz(t))}u" for t in range(101)) + "};")
     open(out, "w").write("\n".join(L) + "\n")
     print(f"tables -> {out}")
 

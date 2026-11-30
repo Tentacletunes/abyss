@@ -267,5 +267,23 @@ int main(int argc, char **argv)
     ab.spq = 132354u; ab.p[P_L1RATE] = 0; run(f, 0.5); ab.spq = 2000u; ab.p[P_L1RATE] = 127; run(f, 0.5);
     ab.drone = 0; run(f, 1.0); report("15d clock sync 120 / 180 BPM");
     wav_close(f);
+    /* 16: v1.1 - REVERB (sizes, FREEZE, SHIMMER) and every FX ORDER */
+    dsp_init();
+    snprintf(p, sizeof p, "%s/16_reverb.wav", dir); f = wav_open(p);
+    ab.p[P_RMIX] = 50; ab.p[P_REL] = 70;
+    for (k = 20; k <= 90; k += 35) { ab.p[P_RSIZE] = (int16_t)k; note(45, 1); run(f, 0.3); note(0, 0); run(f, 1.7); }
+    report("16a reverb size 20 / 55 / 90");
+    ab.p[P_RSIZE] = 80; note(52, 1); run(f, 0.5); ab.p[P_RSIZE] = 100; note(0, 0); run(f, 3.0);
+    ab.p[P_RSIZE] = 70; run(f, 1.0); report("16b FREEZE then let go");
+    ab.p[P_RSHIM] = 100; ab.p[P_RMOD] = 100; note(57, 1); run(f, 0.4); note(0, 0); run(f, 3.0); report("16c shimmer 100");
+    ab.p[P_RSHIM] = 0; ab.p[P_DTYPE] = X_FUZZ; ab.p[P_DRIVE] = 80; ab.p[P_WET] = 40;
+    for (k = 0; k < 6; k++) { ab.p[P_FXORDER] = (int16_t)k; note(45, 1); run(f, 0.4); note(0, 0); run(f, 0.6); }
+    report("16d the six FX orders");
+    for (k = 0; k < P_COUNT; k++) if (k != P_MIDICH && k != P_CLOCK) ab.p[k] = AB_P[k].max;
+    ab.p[P_VOICES] = 4;
+    for (k = 0; k < 4; k++) { ab.vnote[k] = (uint8_t)(30 + 20 * k); ab.vvel[k] = 127; ab.vgate[k] = 1; ab.vtrig[k]++; ab.vused |= (uint8_t)(1u << k); }
+    for (k = 0; k < 6; k++) { ab.p[P_FXORDER] = (int16_t)k; run(f, 1.0); }
+    report("16e all at max, each order");
+    wav_close(f);
     return 0;
 }
