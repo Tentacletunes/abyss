@@ -15,7 +15,7 @@
   <a href="https://thefirmwarehub.com">The Firmware Hub</a>
 </p>
 
-<p align="center"><img src="docs/screens.png" width="100%" alt="ABYSS screens: a preset, VOICE, LFO 1 synced to MIDI clock, DELAY 1"></p>
+<p align="center"><img src="docs/screens.png" width="100%" alt="ABYSS screens: OSC 2, CROSS, a value turned, the DARK AMBIENT scene, FILTER"></p>
 
 ## About
 
