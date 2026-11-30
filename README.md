@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/fmhub.png" width="280" alt="ABYSS"></p>
+<p align="center"><img src="docs/cover.jpg" width="420" alt="ABYSS, experimental noise synth for the M-VAVE FM-1"></p>
 
 <h3 align="center">Experimental noise synthesizer firmware for the M-VAVE FM-1</h3>
 
