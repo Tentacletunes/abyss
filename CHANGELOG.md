@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2
+- New preset 21 INIT: a blank start to build your own sound (three oscillators on the note played, 4 voices,
+  filter open; no noise, LFOs, drive, delays or reverb), with a clean scope scene. Program change numbers of user
+  sounds move up by one (21+).
+
 ## 1.1.1
 - The home page (OSC 1) shows the scene of the sound that is playing (it always showed preset 1's).
 

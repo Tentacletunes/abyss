@@ -614,9 +614,26 @@ static void sc_wall(const rect_t *r, uint32_t t, int32_t lvl, uint16_t c1, uint1
     }
 }
 
+/* INIT: a blank canvas - a dot grid and one clean line that only moves when the sound does */
+static void sc_init(const rect_t *r, uint32_t t, int32_t lvl, uint16_t c1, uint16_t c2)
+{
+    int32_t x, y, px = 0, py = 0, cy = r->y + r->h / 2, amp = (lvl > 100 ? 100 : lvl) * (r->h / 3) / 100;
+    for (y = r->y + 10; y < r->y + r->h; y += 16)
+        for (x = r->x + 9; x < r->x + r->w; x += 16)
+            gfx_fill(x, y, 1, 1, C_CYND);
+    vis_plus(r->x + r->w / 2, cy, c2, 6);
+    for (x = 0; x <= r->w; x += 2) {
+        y = cy + ((sn(x * 9 + (int32_t)(t / 4u)) * amp) >> 15);
+        if (x)
+            vglow(r->x + px, py, r->x + x, y, c1, 15);
+        px = x;
+        py = y;
+    }
+}
+
 enum { K_MOUNT, K_GEAR, K_GLITCH, K_VORTEX, K_HORIZON, K_RAIN, K_BURST, K_BARS, K_RINGS, K_ATTR, K_AURORA, K_TUNNEL,
-       K_SHARDS, K_BELLS, K_WALL };
-static const struct { uint8_t kind; uint16_t c1, c2; } SCENE[20] = {
+       K_SHARDS, K_BELLS, K_WALL, K_INIT };
+static const struct { uint8_t kind; uint16_t c1, c2; } SCENE[21] = {
     {K_MOUNT, RGB(0xF2, 0xF0, 0xF8), RGB(0xFF, 0x2B, 0xD6)},    /* INDUSTRIAL DRONE */
     {K_GEAR, RGB(0x22, 0xE8, 0xF2), RGB(0xFF, 0x2B, 0xD6)},     /* METALLIC MACHINE */
     {K_GLITCH, RGB(0xFF, 0x2B, 0xD6), RGB(0xF2, 0xF0, 0xF8)},   /* BROKEN OSC */
@@ -637,10 +654,11 @@ static const struct { uint8_t kind; uint16_t c1, c2; } SCENE[20] = {
     {K_RAIN, RGB(0xFF, 0x2B, 0xD6), RGB(0xF2, 0xF0, 0xF8)},     /* BUZZ GATE */
     {K_VORTEX, RGB(0x22, 0xE8, 0xF2), RGB(0xF2, 0xF0, 0xF8)},   /* FEEDBACK WHISTLE */
     {K_WALL, RGB(0xFF, 0x2B, 0xD6), RGB(0x22, 0xE8, 0xF2)},     /* HARSH WALL */
+    {K_INIT, RGB(0x22, 0xE8, 0xF2), RGB(0xFF, 0x2B, 0xD6)},     /* INIT */
 };
 static void scene_draw(uint32_t entry, const rect_t *r, uint32_t t, int32_t lvl)
 {
-    uint32_t i = entry < 100u ? entry % 20u : (entry * 7u + 3u) % 20u;   /* (a user sound: one of the twenty) */
+    uint32_t i = entry < 100u ? entry % 21u : (entry * 7u + 3u) % 21u;   /* (a user sound: one of the scenes) */
     uint16_t c1 = SCENE[i].c1, c2 = SCENE[i].c2;
     switch (SCENE[i].kind) {
     case K_MOUNT: art_mount(r, t, lvl, W_SAW); break;
@@ -657,6 +675,7 @@ static void scene_draw(uint32_t entry, const rect_t *r, uint32_t t, int32_t lvl)
     case K_TUNNEL: art_tunnel(r, t, lvl, 30, 100, 0, c1); break;
     case K_SHARDS: sc_shards(r, t, lvl, c1, c2); break;
     case K_WALL: sc_wall(r, t, lvl, c1, c2); break;
+    case K_INIT: sc_init(r, t, lvl, c1, c2); break;
     default: art_rings(r, t, lvl, 40, 60, c1, c2); break;
     }
 }

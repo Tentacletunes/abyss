@@ -142,6 +142,9 @@ static const ab_preset_t AB_FACTORY[] = {
         {P_DTYPE, X_FUZZ}, {P_DRIVE, 100}, {P_DTONE, 92},
         {P_WET, 35}, {P_DMODE, DM_SERIES}, {P_T1, 30}, {P_FB1, 95}, {P_T2, 45}, {P_FB2, 90}, {P_XFB, 40},
         {P_RSIZE, 50}, {P_RMIX, 75}, {P_WIDTH, 30}, END}},
+    {"INIT", {   /* a blank start: three oscillators on C, four voices, filter open, no noise, LFO, drive or FX */
+        {P_OSC2, 0}, {P_OSC3, 0}, {P_DETUNE, 0}, {P_CUTOFF, 127}, {P_RES, 0}, {P_ATK, 0}, {P_SUS, 100}, {P_REL, 30},
+        {P_VOICES, 4}, END}},
 };
 #define AB_NFACTORY ((uint32_t)(sizeof AB_FACTORY / sizeof AB_FACTORY[0]))
 
