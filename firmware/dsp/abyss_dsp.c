@@ -530,7 +530,7 @@ static __attribute__((noinline)) void ab_reverb(int32_t *bl, int32_t *br, uint32
 static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L, R interleaved, Q15 */
 {
     static const int8_t SPREAD[AB_NV] = {0, 3, -3, 1};  /* VOICE SPREAD: each voice's detune, x spread / 3 */
-    static const int16_t POLY_G[AB_NV + 1u] = {0, 32767, 23170, 18919, 16384};   /* 1 / sqrt(voices) */
+    static const int16_t POLY_G[AB_NV + 1u] = {0, 32767, 26000, 24000, 23170};   /* v1.3: 2..4 voices -2 .. -3 dB */
     uint32_t i, k, nv, lead, nt, ninc = 0;
     int32_t g_t[5], mixa, mixb, l0, l1, master, mod[D_COUNT], gm[D_COUNT], dsum_lvl, eamt, edst, chaos, noise;
     int32_t venv[AB_NV], pg;

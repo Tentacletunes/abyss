@@ -149,13 +149,15 @@ so a DAW can record the moves.
 ## Presets
 
 Factory: 1 INDUSTRIAL DRONE · 2 METALLIC MACHINE · 3 BROKEN OSC · 4 FEEDBACK STORM · 5 DARK AMBIENT ·
-6 DIGITAL COLLAPSE · 7 NOISE BURST · 8 RADIO INT · 9 SUBHARMONIC · 10 CHAOTIC MACHINE · 11 GHOST CHOIR (4 voices) ·
-12 ACID TUNNEL (glide) · 13 BROKEN CHORDS (3 voices) · 14 FM BELLS (4 voices) ·
+6 DIGITAL COLLAPSE · 7 NOISE BURST · 8 RADIO INT · 9 SUBHARMONIC · 10 CHAOTIC MACHINE · 11 GHOST CHOIR ·
+12 ACID TUNNEL (glide) · 13 BROKEN CHORDS · 14 FM BELLS ·
 harsh noise: 15 STATIC WALL · 16 SHORTWAVE · 17 CIRCUIT BENT · 18 BUZZ GATE · 19 FEEDBACK WHISTLE · 20 HARSH WALL ·
 texture, loop and tape: 21 AMP FEEDBACK · 22 NO INPUT · 23 DEAD RADIO · 24 GROUND LOOP · 25 DYING CABLE ·
 26 STEEL SCRAPE · 27 POWER DRILL (keys set its speed) · 28 SHRED WALL · 29 HOWLROUND ·
 blank start, the last one: 30 INIT (three oscillators on the note, 4 voices, filter open; no noise, modulation,
 texture, loop, effects or tape).
+They play up to four notes (chords, and four drone notes with PLAY), except the four where one voice belongs:
+ACID TUNNEL (a gliding line), NOISE BURST, NO INPUT and POWER DRILL (MONO).
 Power-on brings back the sound last chosen (the preset as stored, not unsaved edits) and the MIDI CH / BEND / CLOCK /
 CC OUT settings (records appended to a sector at 0xF3000, written 3 s after a change). A sound changed since it loaded shows EDITED. User slots live in flash (two alternating
 4 KiB sectors at 0xF0000, so a power cut during a save loses only that save); a save silences the audio for

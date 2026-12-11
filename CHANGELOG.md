@@ -12,6 +12,8 @@
   SHRED WALL, HOWLROUND. INIT stays the last sound (now 30), with no texture, loop, effects or tape. The 20 older
   presets sound exactly as before. Program change numbers of user sounds move up by nine (30+).
 - MIDI CC 35-44 for the new parameters.
+- Presets play four voices, except ACID TUNNEL, NOISE BURST, NO INPUT and POWER DRILL (MONO). Two to four voices
+  keep more of their level (-3 dB at four instead of -6): a single note on a four-voice sound is close to MONO's.
 - DRONE: the keys toggle their notes - a tap turns a note on (it keeps sounding, its key stays lit), a second tap
   turns it off. With every voice taken, turn one off before adding another. MONO: a new key replaces the note.
 
