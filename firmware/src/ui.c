@@ -167,9 +167,57 @@ static void poly_all_off(void)
     for (k = 0; k < AB_NV; k++)
         ab.vgate[k] = 0;
 }
+/* DRONE: a key toggles its note: on into a free voice (none free: nothing - let one go first), on again: off */
+static void drone_toggle(uint32_t n)
+{
+    uint32_t k, nv = nvoices();
+    if (nv == 1u) {
+        if (ab.note == n && !ab.dsil)
+            ab.dsil = 1;                           /* the same key: off */
+        else {
+            ab.note = (uint8_t)n;
+            ab.trig++;
+            ab.dsil = 0;
+        }
+        return;
+    }
+    for (k = 0; k < nv; k++)                       /* already on: off */
+        if (((ab.dlatch >> k) & 1u) && ab.vnote[k] == n) {
+            ab.dlatch &= (uint8_t)~(1u << k);
+            ui.vage[k] = ++ui.vclock;
+            if (!ab.dlatch)
+                ab.dsil = 1;
+            return;
+        }
+    for (k = 0; k < nv; k++)                       /* a free voice: the one let go longest ago */
+        if (!((ab.dlatch >> k) & 1u) && !ab.vgate[k])
+            break;
+    if (k == nv)
+        return;                                    /* all taken */
+    {
+        uint32_t j, best = k;
+        for (j = k + 1u; j < nv; j++)
+            if (!((ab.dlatch >> j) & 1u) && !ab.vgate[j] && ui.vage[j] < ui.vage[best])
+                best = j;
+        k = best;
+    }
+    ab.vnote[k] = (uint8_t)n;
+    ab.vvel[k] = ab.vel;
+    ab.vtrig[k]++;
+    ab.vused |= (uint8_t)(1u << k);
+    ab.vlead = (uint8_t)k;
+    ab.note = (uint8_t)n;
+    ab.dlatch |= (uint8_t)(1u << k);
+    ab.dsil = 0;
+    ui.vage[k] = ++ui.vclock;
+}
 static void note_on(uint32_t n)
 {
     uint32_t i, j;
+    if (ab.drone) {
+        drone_toggle(n);
+        return;
+    }
     for (i = j = 0; i < ui.nstack; i++)            /* (again: to the top) */
         if (ui.stack[i] != n)
             ui.stack[j++] = ui.stack[i];
@@ -299,7 +347,15 @@ static void button(uint32_t b)
         }
         break;
     case BT_GLO: ui.perf ^= 1u; ui.full = 1; break;
-    case BT_PLAY: ab.drone ^= 1u; break;
+    case BT_PLAY:                                  /* DRONE: what was played keeps sounding; keys toggle notes */
+        if (ab.drone && nvoices() > 1u)            /* (off: PLAY again brings back the notes chosen) */
+            ab.vused = ab.dsil ? 0u : ab.dlatch ? ab.dlatch : ab.vused;
+        ab.drone ^= 1u;
+        ab.dsil = 0;
+        ab.dlatch = ab.drone && nvoices() > 1u ? (uint8_t)(ab.vused & ((1u << nvoices()) - 1u)) : 0u;
+        if (!ab.drone && nvoices() == 1u)
+            voice_update(0);
+        break;
     case BT_REC:
         ui.tap = 1;
         if (nvoices() > 1u)
@@ -453,6 +509,7 @@ static void ui_poll(void)                      /* keys, buttons, knobs, MIDI: of
     if (nvoices() != ui.nv) {                      /* VOICES changed (a knob, a preset): every voice let go */
         ui.nv = (uint8_t)nvoices();
         poly_all_off();
+        ab.dlatch &= (uint8_t)((1u << ui.nv) - 1u);
         ab.gate = 0;
         if (ui.nv == 1u)
             voice_update(0);
@@ -551,13 +608,13 @@ static void ui_leds(void)
     }
     {                                              /* the keys: held, and in DRONE the notes still sounding */
         uint32_t lit = ui.keys;
-        if (ab.drone) {
+        if (ab.drone && !ab.dsil) {
             uint32_t nv = nvoices(), k;
             for (k = 0; k < nv; k++) {
                 uint32_t used = (ab.vused >> k) & 1u, n;
                 int32_t key;
-                if (nv > 1u && !used && k)
-                    continue;                      /* (a voice never played is silent) */
+                if (nv > 1u && (ab.dlatch ? !((ab.dlatch >> k) & 1u) : !used && k))
+                    continue;                      /* (only the voices sounding) */
                 n = nv > 1u && used ? ab.vnote[k] : ab.note;
                 key = (int32_t)n - 53 - ui.octave * 12;
                 if (key >= 0 && key < 27)

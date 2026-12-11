@@ -36,6 +36,8 @@ typedef struct {
     volatile uint32_t spq;       /* MIDI clock: samples a quarter note (0: no clock) */
     volatile uint8_t clk_start;  /* counts MIDI START: the LFOs restart on the beat */
     volatile uint8_t quiet;      /* 1: the output fades out (around a flash erase), 0: back in */
+    volatile uint8_t dlatch;     /* DRONE, VOICES 2..4: bit k = voice k toggled on by a key (0: none chosen yet) */
+    volatile uint8_t dsil;       /* DRONE: every note toggled off - silent */
 } ab_ctl_t;
 
 static ab_ctl_t ab;
@@ -297,13 +299,14 @@ static void ab_voice_ctl(uint32_t k, uint32_t nv, uint32_t *note, uint32_t *gate
 {
     if (nv == 1u) {
         *note = ab.note;
-        *gate = ab.gate || ab.drone;
+        *gate = ab.gate || (ab.drone && !ab.dsil);
         *trig = ab.trig;
         *vel = ab.vel;
     } else {
         uint32_t used = (ab.vused >> k) & 1u;
         *note = used ? ab.vnote[k] : ab.note;
-        *gate = ab.vgate[k] || (ab.drone && (used || !k));   /* (DRONE: the voices played, or the first) */
+        *gate = ab.vgate[k] || (ab.drone && (ab.dlatch ? (ab.dlatch >> k) & 1u   /* DRONE: the notes toggled on */
+                                                       : !ab.dsil && (used || !k)));   /* (else the voices played, or the first) */
         *trig = ab.vtrig[k];
         *vel = used ? ab.vvel[k] : ab.vel;
     }

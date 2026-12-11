@@ -44,7 +44,7 @@ Turning a value shows it big over the picture for a moment. The left knobs do th
 | SAVE | PRESETS page (SAVE breathes): K1 picks USER 1–10, press SAVE again to store the current sound |
 | FX | DRIVE → DELAY 1 → DELAY 2 → DELAYS → REVERB → FX CHAIN → TAPE |
 | GLO | performance mode: the value last turned stays big over its picture |
-| PLAY | DRONE on/off (lit while on) |
+| PLAY | DRONE on/off (lit while on). In DRONE the keys toggle: tap a key to turn its note on (its key stays lit), tap it again to turn it off; with VOICES 2–4 every voice can hold a note, and when all are taken turn one off before adding another |
 | REC | TAP: held, plays the current note |
 | OCT− / OCT+ | octave (both: reset) |
 | Keys | MONO: last note priority; VOICES 2–4: chords; MIDI from the TRS jack and USB (see below) |
