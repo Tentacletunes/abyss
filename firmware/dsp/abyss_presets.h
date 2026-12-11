@@ -142,9 +142,6 @@ static const ab_preset_t AB_FACTORY[] = {
         {P_DTYPE, X_FUZZ}, {P_DRIVE, 100}, {P_DTONE, 92},
         {P_WET, 35}, {P_DMODE, DM_SERIES}, {P_T1, 30}, {P_FB1, 95}, {P_T2, 45}, {P_FB2, 90}, {P_XFB, 40},
         {P_RSIZE, 50}, {P_RMIX, 75}, {P_WIDTH, 30}, END}},
-    {"INIT", {   /* a blank start: three oscillators on C, four voices, filter open, no noise, LFO, drive or FX */
-        {P_OSC2, 0}, {P_OSC3, 0}, {P_DETUNE, 0}, {P_CUTOFF, 127}, {P_RES, 0}, {P_ATK, 0}, {P_SUS, 100}, {P_REL, 30},
-        {P_VOICES, 4}, END}},
     /* v1.3: TEXTURE, LOOP, MASTER TAPE */
     {"AMP FEEDBACK", {   /* a guitar left leaning on its amp */
         {P_OSC1, -12}, {P_WAVE1, W_SAW}, {P_OSC2, 7}, {P_WAVE2, W_SAW}, {P_OSC3, 0}, {P_LVL1, 45}, {P_LVL2, 35},
@@ -195,6 +192,11 @@ static const ab_preset_t AB_FACTORY[] = {
         {P_TXTYPE, TX_HOWL}, {P_TXMOT, 45}, {P_TXTONE, 60}, {P_TXLVL, 100}, {P_LOOP, 45},
         {P_WET, 35}, {P_T1, 60}, {P_FB1, 70}, {P_T2, 85}, {P_FB2, 60}, {P_DMODE, DM_PARALLEL},
         {P_RSIZE, 80}, {P_RMIX, 80}, {P_TWOB, 25}, END}},
+    {"INIT", {   /* a blank start, the last sound: three oscillators on the note, four voices, filter open; no noise,
+                  * modulation, texture, loop, drive, delays, reverb or tape */
+        {P_OSC2, 0}, {P_OSC3, 0}, {P_DETUNE, 0}, {P_CUTOFF, 127}, {P_RES, 0}, {P_ATK, 0}, {P_SUS, 100}, {P_REL, 30},
+        {P_VOICES, 4}, {P_NOISE, 0}, {P_TXLVL, 0}, {P_LOOP, 0}, {P_DRIVE, 0}, {P_WET, 0}, {P_RMIX, 0}, {P_RSHIM, 0},
+        {P_TSAT, 0}, {P_TWOB, 0}, {P_TTONE, 0}, {P_TDMG, 0}, END}},
 };
 #define AB_NFACTORY ((uint32_t)(sizeof AB_FACTORY / sizeof AB_FACTORY[0]))
 

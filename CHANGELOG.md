@@ -8,9 +8,9 @@
   effects and the tape again; a limiter keeps a runaway bounded.
 - MASTER TAPE (FX, after FX CHAIN), at the very end of everything: SATURATE, WOBBLE, WEAR, DAMAGE.
 - MIX page: OSC, NOISE, TEXTURE, LOOP as four faders.
-- Nine presets (22-30): AMP FEEDBACK, NO INPUT, DEAD RADIO, GROUND LOOP, DYING CABLE, STEEL SCRAPE, POWER DRILL,
-  SHRED WALL, HOWLROUND. The 21 older presets sound exactly as before. Program change numbers of user sounds move up
-  by nine (30+).
+- Nine presets (21-29): AMP FEEDBACK, NO INPUT, DEAD RADIO, GROUND LOOP, DYING CABLE, STEEL SCRAPE, POWER DRILL,
+  SHRED WALL, HOWLROUND. INIT stays the last sound (now 30), with no texture, loop, effects or tape. The 20 older
+  presets sound exactly as before. Program change numbers of user sounds move up by nine (30+).
 - MIDI CC 35-44 for the new parameters.
 
 ## 1.2

@@ -834,7 +834,6 @@ static const struct { uint8_t kind; uint16_t c1, c2; } SCENE[30] = {
     {K_RAIN, RGB(0xFF, 0x2B, 0xD6), RGB(0xF2, 0xF0, 0xF8)},     /* BUZZ GATE */
     {K_VORTEX, RGB(0x22, 0xE8, 0xF2), RGB(0xF2, 0xF0, 0xF8)},   /* FEEDBACK WHISTLE */
     {K_WALL, RGB(0xFF, 0x2B, 0xD6), RGB(0x22, 0xE8, 0xF2)},     /* HARSH WALL */
-    {K_INIT, RGB(0x22, 0xE8, 0xF2), RGB(0xFF, 0x2B, 0xD6)},     /* INIT */
     {K_TEX, 0, 0},                                              /* AMP FEEDBACK: the texture's own picture */
     {K_VORTEX, RGB(0xFF, 0x2B, 0xD6), RGB(0xF2, 0xF0, 0xF8)},   /* NO INPUT */
     {K_TEX, 0, 0},                                              /* DEAD RADIO */
@@ -844,6 +843,7 @@ static const struct { uint8_t kind; uint16_t c1, c2; } SCENE[30] = {
     {K_TEX, 0, 0},                                              /* POWER DRILL */
     {K_TEX, 0, 0},                                              /* SHRED WALL */
     {K_TEX, 0, 0},                                              /* HOWLROUND */
+    {K_INIT, RGB(0x22, 0xE8, 0xF2), RGB(0xFF, 0x2B, 0xD6)},     /* INIT */
 };
 static void scene_draw(uint32_t entry, const rect_t *r, uint32_t t, int32_t lvl)
 {
