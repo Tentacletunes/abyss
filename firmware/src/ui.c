@@ -549,8 +549,24 @@ static void ui_leds(void)
             m = LED_ON;
         led_set(i, m);
     }
-    for (i = 0; i < 27u; i++)
-        led_set(14u + i, (ui.keys >> i) & 1u ? LED_ON : LED_OFF);
+    {                                              /* the keys: held, and in DRONE the notes still sounding */
+        uint32_t lit = ui.keys;
+        if (ab.drone) {
+            uint32_t nv = nvoices(), k;
+            for (k = 0; k < nv; k++) {
+                uint32_t used = (ab.vused >> k) & 1u, n;
+                int32_t key;
+                if (nv > 1u && !used && k)
+                    continue;                      /* (a voice never played is silent) */
+                n = nv > 1u && used ? ab.vnote[k] : ab.note;
+                key = (int32_t)n - 53 - ui.octave * 12;
+                if (key >= 0 && key < 27)
+                    lit |= 1u << key;
+            }
+        }
+        for (i = 0; i < 27u; i++)
+            led_set(14u + i, (lit >> i) & 1u ? LED_ON : LED_OFF);
+    }
 }
 
 /* ------------------------------------------------------------- values as text --- */

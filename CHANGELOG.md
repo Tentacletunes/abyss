@@ -12,6 +12,7 @@
   SHRED WALL, HOWLROUND. INIT stays the last sound (now 30), with no texture, loop, effects or tape. The 20 older
   presets sound exactly as before. Program change numbers of user sounds move up by nine (30+).
 - MIDI CC 35-44 for the new parameters.
+- DRONE: the keys of the notes still sounding stay lit after you let go.
 
 ## 1.2
 - New preset 21 INIT: a blank start to build your own sound (three oscillators on the note played, 4 voices,
