@@ -25,8 +25,9 @@
 /* ------------------------------------------------------------- pages --- */
 /* One topic a page, four parameters on K1..K4. HOME steps through the pages, SELECT turns through them; the left
  * knobs keep one job each everywhere: SELECT the page, ALGORITHM the filter, PRESETS (Milestone 5) the presets */
-enum { PG_OSC1, PG_OSC2, PG_OSC3, PG_NOISE, PG_CROSS, PG_FILTER, PG_ENV, PG_DRIVE, PG_DLY1, PG_DLY2, PG_DLYS, PG_REVERB, PG_CHAIN,
-       PG_LFO1, PG_LFO2, PG_RAND, PG_ENVMOD, PG_VOICE, PG_OUT, PG_PRESET, PG_MIDI, PG_COUNT };   /* (MIDI: outside the round, EDIT) */
+enum { PG_OSC1, PG_OSC2, PG_OSC3, PG_NOISE, PG_TEXTURE, PG_CROSS, PG_FILTER, PG_ENV, PG_DRIVE, PG_DLY1, PG_DLY2, PG_DLYS,
+       PG_REVERB, PG_CHAIN, PG_TAPE, PG_LFO1, PG_LFO2, PG_RAND, PG_ENVMOD, PG_VOICE, PG_MIX, PG_OUT, PG_PRESET, PG_MIDI,
+       PG_COUNT };   /* (MIDI: outside the round, EDIT) */
 #define PG_CYCLE PG_PRESET                /* HOME and SELECT go round the pages before this one */
 typedef struct {
     const char *tag;                      /* the page's name, top right */
@@ -39,6 +40,7 @@ static const page_t PAGES[PG_COUNT] = {
     [PG_OSC2] = {"OSC 2", {P_OSC2, P_WAVE2, P_LVL2, P_DETUNE}, 0},
     [PG_OSC3] = {"OSC 3", {P_OSC3, P_WAVE3, P_LVL3, P_PW}, 0},
     [PG_NOISE] = {"NOISE", {P_NOISE, P_NTYPE, P_CHAOS, -1}, 0},
+    [PG_TEXTURE] = {"TEXTURE", {P_TXTYPE, P_TXMOT, P_TXTONE, P_TXLVL}, 0},
     [PG_CROSS] = {"CROSS", {P_FM, P_XMOD, P_RING, P_SYNC}, 0},
     [PG_FILTER] = {"FILTER", {P_CUTOFF, P_RES, P_ENVF, P_FTYPE}, 0},
     [PG_ENV] = {"ENVELOPE", {P_ATK, P_DEC, P_SUS, P_REL}, 0},
@@ -48,11 +50,13 @@ static const page_t PAGES[PG_COUNT] = {
     [PG_DLYS] = {"DELAYS", {P_WET, P_XFB, P_DLTONE, P_DMODE}, 0},
     [PG_REVERB] = {"REVERB", {P_RSIZE, P_RTONE, P_RMOD, P_RMIX}, 0},
     [PG_CHAIN] = {"FX CHAIN", {P_FXORDER, P_RSHIM, -1, -1}, 0},
+    [PG_TAPE] = {"TAPE", {P_TSAT, P_TWOB, P_TTONE, P_TDMG}, 0},
     [PG_LFO1] = {"LFO 1", {P_L1RATE, P_L1DEPTH, P_L1WAVE, P_L1DEST}, 0},
     [PG_LFO2] = {"LFO 2", {P_L2RATE, P_L2DEPTH, P_L2WAVE, P_L2DEST}, 0},
     [PG_RAND] = {"RANDOM", {P_RRATE, P_RDEPTH, P_RSMOOTH, P_RDEST}, 0},
     [PG_ENVMOD] = {"ENV MOD", {P_EDEST, P_EAMT, P_VELS, -1}, 0},
     [PG_VOICE] = {"VOICE", {P_VOICES, P_VSPREAD, P_GLIDE, -1}, 0},
+    [PG_MIX] = {"MIX", {P_OSCLVL, P_NOISE, P_TXLVL, P_LOOP}, 0},
     [PG_OUT] = {"OUTPUT", {P_WIDTH, -1, -1, -1}, 0},
     [PG_MIDI] = {"MIDI", {P_MIDICH, P_BEND, P_CLOCK, P_CCOUT}, 0},
     [PG_PRESET] = {"PRESETS", NONE4, 0},   /* (its own drawing: the sound's name, SAVE TO) */
@@ -220,6 +224,8 @@ static const uint8_t CC_MAP[][2] = {
     {102, P_T1}, {103, P_FB1}, {104, P_MOD1}, {105, P_PAN1}, {106, P_T2}, {107, P_FB2}, {108, P_MOD2}, {109, P_PAN2},
     {110, P_XFB}, {111, P_DLTONE}, {112, P_DMODE},
     {113, P_RSIZE}, {114, P_RTONE}, {115, P_RMOD}, {116, P_RMIX}, {117, P_RSHIM}, {118, P_FXORDER},
+    {35, P_OSCLVL}, {36, P_TXTYPE}, {37, P_TXMOT}, {38, P_TXTONE}, {39, P_TXLVL}, {40, P_LOOP},   /* v1.3 */
+    {41, P_TSAT}, {42, P_TWOB}, {43, P_TTONE}, {44, P_TDMG},
 };
 #define CC_N (sizeof CC_MAP / sizeof CC_MAP[0])
 static int32_t cc_param(uint32_t cc)
@@ -273,8 +279,8 @@ static void button(uint32_t b)
     case BT_LFO:                                   /* LFO 1 -> LFO 2 -> RANDOM -> ENV MOD */
         page_go(ui.page == PG_LFO1 ? PG_LFO2 : ui.page == PG_LFO2 ? PG_RAND : ui.page == PG_RAND ? PG_ENVMOD : PG_LFO1);
         break;
-    case BT_FX:                                    /* DRIVE -> DELAY 1 -> DELAY 2 -> DELAYS -> REVERB -> FX CHAIN */
-        page_go(ui.page >= PG_DRIVE && ui.page < PG_CHAIN ? ui.page + 1u : PG_DRIVE);
+    case BT_FX:                                    /* DRIVE -> DELAY 1 -> DELAY 2 -> DELAYS -> REVERB -> FX CHAIN -> TAPE */
+        page_go(ui.page >= PG_DRIVE && ui.page < PG_TAPE ? ui.page + 1u : PG_DRIVE);
         break;
     case BT_SAVE:                                  /* PRESETS; on it, SAVE stores the sound in the slot chosen */
         if (ui.page != PG_PRESET) {
@@ -525,9 +531,12 @@ static void led_set(uint32_t id, uint32_t m)
  * SAVE breathes on the PRESETS page (press it to store); the keys light while held */
 static void ui_leds(void)
 {
-    static const uint8_t PAGE_BTN[PG_COUNT] = {BT_HOME, BT_HOME, BT_HOME, BT_HOME, BT_HOME, BT_EDIT, BT_ENV,
-                                               BT_FX, BT_FX, BT_FX, BT_FX, BT_FX, BT_FX, BT_LFO, BT_LFO, BT_LFO, BT_LFO,
-                                               BT_HOME, BT_HOME, BT_SAVE, BT_EDIT};
+    static const uint8_t PAGE_BTN[PG_COUNT] = {
+        [PG_OSC1] = BT_HOME, [PG_OSC2] = BT_HOME, [PG_OSC3] = BT_HOME, [PG_NOISE] = BT_HOME, [PG_TEXTURE] = BT_HOME,
+        [PG_CROSS] = BT_HOME, [PG_FILTER] = BT_EDIT, [PG_ENV] = BT_ENV, [PG_DRIVE] = BT_FX, [PG_DLY1] = BT_FX,
+        [PG_DLY2] = BT_FX, [PG_DLYS] = BT_FX, [PG_REVERB] = BT_FX, [PG_CHAIN] = BT_FX, [PG_TAPE] = BT_FX,
+        [PG_LFO1] = BT_LFO, [PG_LFO2] = BT_LFO, [PG_RAND] = BT_LFO, [PG_ENVMOD] = BT_LFO, [PG_VOICE] = BT_HOME,
+        [PG_MIX] = BT_HOME, [PG_OUT] = BT_HOME, [PG_PRESET] = BT_SAVE, [PG_MIDI] = BT_EDIT};
     uint32_t i;
     for (i = 0; i < 14u; i++) {
         uint32_t m = LED_DIM;
@@ -638,6 +647,7 @@ static void value_text(int32_t pi, char *num, char *unit, uint32_t brief)
     case FMT_FTYPE: put_s(num, brief ? AB_FTYPE_BRIEF[v] : AB_FTYPE_NAME[v]); break;
     case FMT_DTYPE: put_s(num, brief ? AB_DTYPE_BRIEF[v] : AB_DTYPE_NAME[v]); break;
     case FMT_DMODE: put_s(num, AB_DMODE_NAME[v]); break;
+    case FMT_TXTYPE: put_s(num, brief ? AB_TX_BRIEF[v] : AB_TX_NAME[v]); break;
     case FMT_PAN:
         if (!v) { put_s(num, "CENTER"); break; }
         put_u(put_s(num, v < 0 ? "L " : "R "), (uint32_t)(v < 0 ? -v : v));
@@ -742,7 +752,7 @@ static int is_enum(uint32_t fmt)
 {
     return fmt == FMT_WAVE || fmt == FMT_NOISE || fmt == FMT_SYNC || fmt == FMT_LWAVE || fmt == FMT_DEST ||
            fmt == FMT_FTYPE || fmt == FMT_DTYPE || fmt == FMT_DMODE || fmt == FMT_ONOFF || fmt == FMT_VOICES ||
-           fmt == FMT_ORDER || fmt == FMT_MIDICH;
+           fmt == FMT_ORDER || fmt == FMT_MIDICH || fmt == FMT_TXTYPE;
 }
 
 /* a value's bar: cyan over a dark track (from the middle for +- values), or one pip lit of a choice's */
@@ -780,7 +790,8 @@ static void draw_cell(int32_t x, int32_t y, int32_t pi, int32_t focus)
         value_text(pi, num, unit, 1);
     if (gfx_text_w(f, num) + gfx_text_w(&F_LABEL, unit) > 98)
         f = &F_LABEL;
-    draw_chip(x, y, AB_P[pi].brief, pi == focus);
+    draw_chip(x, y, ui.page == PG_MIX && pi == P_NOISE ? "NOISE" : ui.page == PG_TEXTURE && pi == P_TXLVL ? "LEVEL" : AB_P[pi].brief,
+              pi == focus);
     xe = gfx_text(x - 1, y + 16, f, num, C_INK);
     gfx_text(xe + 2, y + 16 + f->asc - F_LABEL.asc, &F_LABEL, unit[0] == ' ' ? unit + 1 : unit, C_DIM);
     draw_bar(x, y + 41, 96, pi);
@@ -795,6 +806,7 @@ static void art_page(uint32_t pg, const rect_t *r, uint32_t t, int32_t lvl)
     case PG_OSC2: art_mount(r, t, lvl, ab.p[P_WAVE2]); break;
     case PG_OSC3: art_mount(r, t, lvl, ab.p[P_WAVE3]); break;
     case PG_NOISE: art_sphere(r, t, lvl, (uint32_t)ab.p[P_NTYPE], ab.p[P_NOISE]); break;
+    case PG_TEXTURE: art_texture(r, t, lvl); break;
     case PG_CROSS: art_liss(r, t, lvl); break;
     case PG_FILTER: art_filter(r, t, lvl); break;
     case PG_ENV: case PG_ENVMOD: art_env(r, t, lvl); break;
@@ -809,10 +821,12 @@ static void art_page(uint32_t pg, const rect_t *r, uint32_t t, int32_t lvl)
     }
     case PG_REVERB: art_rings(r, t, lvl, ab.p[P_RSIZE], ab.p[P_RSHIM], C_CYN, C_MAG); break;
     case PG_CHAIN: art_chain(r, t); break;
+    case PG_TAPE: art_tape(r, t, lvl); break;
     case PG_LFO1: art_ribbons(r, t, (uint32_t)ab.p[P_L1WAVE], st.lfo_ph[0], ab.p[P_L1DEPTH], (uint32_t)st.lfo_hold[0]); break;
     case PG_LFO2: art_ribbons(r, t, (uint32_t)ab.p[P_L2WAVE], st.lfo_ph[1], ab.p[P_L2DEPTH], (uint32_t)st.lfo_hold[1]); break;
     case PG_RAND: art_ribbons(r, t, LW_RAND, st.rnd_ph, ab.p[P_RDEPTH], (uint32_t)st.rnd_tgt); break;
     case PG_VOICE: art_voices(r, t, lvl); break;
+    case PG_MIX: art_mix(r, t, lvl); break;
     case PG_OUT: art_gonio(r, t, lvl); break;
     case PG_MIDI: art_midi(r, t, ui.midi_act); break;
     default: scene_draw(pr_entry(ui.pr_cur), r, t, lvl); break;

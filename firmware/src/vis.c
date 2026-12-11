@@ -440,6 +440,96 @@ static void art_chain(const rect_t *r, uint32_t t)
     }
 }
 
+static void sc_wall(const rect_t *r, uint32_t t, int32_t lvl, uint16_t c1, uint16_t c2);
+/* TEXTURE: FEEDBACK - the tones that ring now, as lines across at their pitch (brighter = louder), over the bed's
+ * static; SHRED - the torn wall */
+static void art_texture(const rect_t *r, uint32_t t, int32_t lvl)
+{
+    int32_t k, on = ab.p[P_TXLVL] > 0;
+    if (ab.p[P_TXTYPE] == TX_SHRED) {
+        sc_wall(r, t, on ? lvl : 0, C_MAG, C_CYN);
+        for (k = 0; k < 4; k++) {                          /* the cuts */
+            uint32_t h = vh((uint32_t)k * 131u + t / (on ? 70u : 400u));
+            int32_t x = r->x + (int32_t)(h % (uint32_t)r->w);
+            vline(x, r->y + 4, x, r->y + r->h - 4, (h >> 20) & 1u ? C_WHT : C_CYN, 13);
+        }
+        return;
+    }
+    for (k = 0; k < 90 + (on ? lvl / 2 : 0); k++) {       /* the bed */
+        uint32_t h = vh((uint32_t)k * 2246822519u + t / 60u);
+        vpix(r->x + (int32_t)(h % (uint32_t)r->w), r->y + (int32_t)((h >> 9) % (uint32_t)r->h), (h >> 30) ? C_VIO : C_CYND, 10);
+    }
+    for (k = 0; k < (int32_t)TX_NT; k++) {
+        int32_t a = on ? tx.amp[k] : (k == 0 ? 9000 : 0), p = (on ? tx.pb[k] : 40 * 64) / 64, y, j;
+        uint32_t al;
+        if (a < 600)
+            continue;
+        y = r->y + r->h - 10 - (vclamp(p, 24, 96) - 24) * (r->h - 20) / 72;
+        al = 5u + (uint32_t)(a >> 11);
+        for (j = 0; j < r->w; j += 6) {                    /* a line that shivers */
+            int32_t dy = (int32_t)(vh((uint32_t)(j + k * 7) + t / 40u) % 3u) - 1;
+            vglow(r->x + j, y + dy, r->x + j + 6, y - dy, k == 1 ? C_CYN : k == 2 ? C_WHT : C_MAG, al > 15u ? 15u : al);
+        }
+    }
+}
+
+/* MIX: four faders - OSC, NOISE, TEXTURE, LOOP; LOOP glows with what goes round */
+static void art_mix(const rect_t *r, uint32_t t, int32_t lvl)
+{
+    static const uint8_t P[4] = {P_OSCLVL, P_NOISE, P_TXLVL, P_LOOP};
+    int32_t k, lw = r->w / 4, top = r->y + 10, bot = r->y + r->h - 12;
+    (void)lvl;
+    for (k = 0; k < 4; k++) {
+        int32_t x = r->x + k * lw + lw / 2, v = ab.p[P[k]], hgt = v * (bot - top) / 100, j;
+        uint16_t c = k == 3 ? C_MAG : (k & 1) ? C_CYN : C_MAG;
+        vline(x, top, x, bot, C_CYND, 8);
+        for (j = 0; j < hgt; j += 3)
+            vline(x - lw / 3, bot - j, x + lw / 3, bot - j, c, 4u + (uint32_t)(j * 9 / (bot - top + 1)));
+        gfx_fill(x - lw / 3 - 1, bot - hgt - 1, 2 * (lw / 3) + 3, 3, C_WHT);   /* the cap */
+        if (k == 3 && v) {                                 /* LOOP: rings going round */
+            int32_t e = lo.env >> 9, ph = (int32_t)(t / 3u) & 1023;
+            gfx_ellipse(x, bot - hgt / 2, 6 + e / 4, 4 + e / 8, 24, ph, C_MAG, VA(8u + (uint32_t)(e > 56 ? 7 : e / 8)));
+        }
+    }
+}
+
+/* TAPE: two reels turning, the tape between them over the head: wavy with WOBBLE, dimmer with WEAR, specks with
+ * DAMAGE, a thicker glow with SATURATE */
+static void art_tape(const rect_t *r, uint32_t t, int32_t lvl)
+{
+    int32_t sat = ab.p[P_TSAT], wob = ab.p[P_TWOB], wear = ab.p[P_TTONE], dmg = ab.p[P_TDMG];
+    int32_t rr = r->w / 5, cy = r->y + r->h * 32 / 100, xl = r->x + r->w / 4, xr = r->x + r->w * 3 / 4, k;
+    int32_t spin = (int32_t)(t / 4u) + ((sn((int32_t)(t / 3u)) * wob) >> 17);
+    uint16_t c = wear > 60 ? C_VIO : C_CYN;
+    (void)lvl;
+    for (k = 0; k < 2; k++) {
+        int32_t x = k ? xr : xl, j;
+        gfx_ellipse(x, cy, rr, rr, 40, 0, c, VA(13));
+        gfx_ellipse(x, cy, rr / 3, rr / 3, 20, 0, C_MAG, VA(12));
+        for (j = 0; j < 3; j++) {                          /* spokes */
+            int32_t a = spin + j * 341 + k * 100;
+            vline(x + ((cs(a) * rr / 3) >> 15), cy - ((sn(a) * rr / 3) >> 15), x + ((cs(a) * (rr - 3)) >> 15),
+                  cy - ((sn(a) * (rr - 3)) >> 15), c, 10);
+        }
+    }
+    {                                                      /* the tape: down to the head and back up */
+        int32_t hy = r->y + r->h * 78 / 100, hx = r->x + r->w / 2, px = xl, py = cy + rr, x;
+        for (x = xl; x <= xr; x += 4) {
+            int32_t y = x < hx ? cy + rr + (hy - cy - rr) * (x - xl) / (hx - xl) : hy - (hy - cy - rr) * (x - hx) / (xr - hx);
+            y += (sn(x * 9 + (int32_t)(t / 2u)) * wob) >> 18;
+            if ((vh((uint32_t)x + t / 90u) & 1023u) >= (uint32_t)dmg * 2u && x > xl)
+                (sat > 40 ? vglow : vline)(px, py, x, y, C_MAG, 14);
+            px = x;
+            py = y;
+        }
+        gfx_fill(hx - 8, hy + 3, 16, 6, C_WHT);              /* the head */
+        for (k = 0; k < dmg / 8; k++) {                    /* specks */
+            uint32_t h = vh((uint32_t)k * 977u + t / 50u);
+            vpix(r->x + (int32_t)(h % (uint32_t)r->w), r->y + (int32_t)((h >> 10) % (uint32_t)r->h), C_WHT, 12);
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- the presets' scenes --- */
 /* a living picture for each sound, moving slowly, breathing with it (lvl 0..255) */
 static void sc_vortex(const rect_t *r, uint32_t t, int32_t lvl, uint16_t c1, uint16_t c2)

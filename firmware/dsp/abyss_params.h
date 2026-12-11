@@ -32,6 +32,8 @@ enum {
     P_VOICES, P_VSPREAD, P_GLIDE, P_CLOCK,
     /* v1.1: REVERB, FX CHAIN; CC OUT (a setting) */
     P_RSIZE, P_RTONE, P_RMOD, P_RMIX, P_RSHIM, P_FXORDER, P_CCOUT,
+    /* v1.3: MIX (OSC level; NOISE is P_NOISE), TEXTURE, LOOP, MASTER TAPE */
+    P_OSCLVL, P_TXTYPE, P_TXMOT, P_TXTONE, P_TXLVL, P_LOOP, P_TSAT, P_TWOB, P_TTONE, P_TDMG,
     P_COUNT
 };
 
@@ -42,7 +44,8 @@ enum { LW_SINE, LW_TRI, LW_SQR, LW_SAW, LW_RAND, LW_COUNT };    /* LFO waves */
 enum { D_PITCH, D_OSC2, D_CUTOFF, D_RES, D_LEVEL, D_FM, D_NOISE, D_DRIVE, D_DTIME, D_FDBK, D_RMIX, D_COUNT };   /* targets */
 enum { F_LP, F_BP, F_HP, F_COUNT };                             /* filter types */
 enum { X_SOFT, X_HARD, X_FOLD, X_FUZZ, X_CRUSH, X_DECIM, X_COUNT };   /* distortion types */
-enum { DM_SERIES, DM_PARALLEL, DM_COUNT };                      /* the delays: one into the other (APTBS), or side by side */
+enum { DM_SERIES, DM_PARALLEL, DM_COUNT };
+enum { TX_FEEDBACK, TX_SHRED, TX_COUNT };                       /* TEXTURE types */                      /* the delays: one into the other (APTBS), or side by side */
 
 enum {                       /* how a value reads on the screen */
     FMT_PCT,                 /* 0..100 -> "68%" */
@@ -65,6 +68,7 @@ enum {                       /* how a value reads on the screen */
     FMT_RSIZE,               /* 0..100 -> the reverb's decay "12 s"; 100 "FREEZE" */
     FMT_RTONE,               /* 0..100 -> the reverb's damping "3.2 kHz"; 100 "OPEN" */
     FMT_ORDER,               /* the FX chain's order "DRV>DLY>REV" */
+    FMT_TXTYPE,              /* TEXTURE type names */
 };
 
 typedef struct {
@@ -149,6 +153,16 @@ static const ab_param_t AB_P[P_COUNT] = {
     [P_RSHIM] = {"SHIMMER", "SHIMMER", 0, 100, 0, FMT_PCT, 0},
     [P_FXORDER] = {"FX ORDER", "ORDER", 0, 5, 0, FMT_ORDER, 1},
     [P_CCOUT] = {"MIDI CC OUT", "CC OUT", 0, 1, 0, FMT_ONOFF, 1},
+    [P_OSCLVL] = {"OSC LEVEL", "OSC", 0, 100, 100, FMT_PCT, 0},
+    [P_TXTYPE] = {"TEXTURE TYPE", "TYPE", 0, TX_COUNT - 1, TX_FEEDBACK, FMT_TXTYPE, 1},
+    [P_TXMOT] = {"TEXTURE MOTION", "MOTION", 0, 100, 50, FMT_PCT, 0},
+    [P_TXTONE] = {"TEXTURE TONE", "TONE", 0, 100, 60, FMT_PCT, 0},
+    [P_TXLVL] = {"TEXTURE LEVEL", "TEXTURE", 0, 100, 0, FMT_PCT, 0},
+    [P_LOOP] = {"LOOP: OUT > IN", "LOOP", 0, 100, 0, FMT_PCT, 0},
+    [P_TSAT] = {"TAPE SATURATE", "SATURATE", 0, 100, 0, FMT_PCT, 0},
+    [P_TWOB] = {"TAPE WOBBLE", "WOBBLE", 0, 100, 0, FMT_PCT, 0},
+    [P_TTONE] = {"TAPE WEAR", "WEAR", 0, 100, 0, FMT_PCT, 0},
+    [P_TDMG] = {"TAPE DAMAGE", "DAMAGE", 0, 100, 0, FMT_PCT, 0},
 };
 
 /* MIDI CLOCK SYNC: the knob's divisions, in 1/96 of a quarter note. LFO and RANDOM rates (slow .. fast), delay
@@ -184,6 +198,8 @@ static const char *const AB_FTYPE_BRIEF[F_COUNT] = {"LP", "BP", "HP"};
 static const char *const AB_DTYPE_NAME[X_COUNT] = {"SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "DECIMATE"};
 static const char *const AB_DTYPE_BRIEF[X_COUNT] = {"SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "DECIM"};
 static const char *const AB_DMODE_NAME[DM_COUNT] = {"SERIES", "PARALLEL"};
+static const char *const AB_TX_NAME[TX_COUNT] = {"FEEDBACK", "SHRED"};
+static const char *const AB_TX_BRIEF[TX_COUNT] = {"FDBK", "SHRED"};
 
 /* settings, not sound: a preset load leaves them as they are */
 static int ab_is_setting(uint32_t i) { return i == P_MIDICH || i == P_BEND || i == P_CLOCK || i == P_CCOUT; }

@@ -201,6 +201,7 @@ static void ab_env_block(ab_voice_t *v, uint32_t gate, uint32_t trig)
 
 /* ---------------------------------------------------------------- engine --- */
 static void rv_init(void);
+static void fx3_init(void);
 static void dsp_init(void)
 {
     uint32_t i;
@@ -224,6 +225,7 @@ static void dsp_init(void)
     }
     st.clk_seen = ab.clk_start;
     rv_init();
+    fx3_init();
     for (i = 0; i < P_COUNT; i++)
         ab.p[i] = AB_P[i].def;
     ab.note = 69;
@@ -517,6 +519,8 @@ static __attribute__((noinline)) void ab_reverb(int32_t *bl, int32_t *br, uint32
     }
 }
 
+#include "abyss_tex.c"
+
 /* the destinations each voice's own envelope moves (ENV MOD); the others follow the voice started last */
 #define AB_VOICE_DEST(d) ((d) == D_PITCH || (d) == D_OSC2 || (d) == D_CUTOFF || (d) == D_RES || (d) == D_FM)
 
@@ -607,6 +611,11 @@ static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L
     g_t[1] = (pct_q15(ab.p[P_LVL2]) * mixb) >> 15;
     g_t[2] = (pct_q15(ab.p[P_LVL3]) * mixb) >> 15;
     g_t[3] = (pct_q15(ab.p[P_SUB]) * mixa) >> 15;
+    if (ab.p[P_OSCLVL] < 100) {                  /* MIX: OSC, all the oscillators (not the noise) */
+        int32_t og = pct_q15(ab.p[P_OSCLVL]);
+        for (k = 0; k < 4u; k++)
+            g_t[k] = (g_t[k] * og) >> 15;
+    }
     g_t[4] = pct_q15(noise);
     for (k = 0; k < 5u; k++)
         st.g[k] += (g_t[k] - st.g[k]) >> 2;
@@ -675,6 +684,8 @@ static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L
             q->fm = ab_clamp(ab.p[P_FM] + ((vm[D_FM] * 100) >> 15), 0, 100) * 655;   /* 100 % = index 2 */
             q->xm = ab.p[P_XMOD] * 491;                 /* 100 % = index 1.5 */
             q->ring = pct_q15(ab.p[P_RING]);
+            if (ab.p[P_OSCLVL] < 100)
+                q->ring = (q->ring * pct_q15(ab.p[P_OSCLVL])) >> 15;
             q->chaos = chaos * 82;                      /* noise FM: 100 % = index 0.25 */
             if (k == lead) {                            /* DIGITAL / METAL noise: clocked at 16 x OSC 1 */
                 uint32_t i0 = q->inc[0];
@@ -801,6 +812,17 @@ static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L
             bl[i] = br[i] = (x * e) >> 15;
             hx[i] = 0;
         }
+        if (ab.p[P_TXLVL] || tx.g) {             /* TEXTURE (stereo) */
+            tx_render(bl, br, n);
+            mono = 0;
+        }
+        if (ab.p[P_LOOP] || lo.g) {              /* LOOP: the output back in, through its own filter */
+            int32_t cut = ab_clamp(ab.p[P_CUTOFF] * 256 + ((gm[D_CUTOFF] * 64 * 256) >> 15), 0, 127 * 256);
+            int32_t kk = cut >> 8, f_t = AB_CUT_F[kk] + (((AB_CUT_F[kk + 1] - AB_CUT_F[kk]) * (cut & 255)) >> 8);
+            int32_t res = ab_clamp(ab.p[P_RES] + ((gm[D_RES] * 50) >> 15), 45, 100);   /* (a loop always rings) */
+            loop_in(bl, br, n, f_t, 32767 - res * 32000 / 100, (uint32_t)ab.p[P_FTYPE]);
+            mono = 0;
+        }
         for (stage = 0; stage < 3u; stage++) {
             uint32_t fx = AB_FXORD[ord][stage];
             if (fx == 0u) {                      /* DRIVE: the pedal */
@@ -881,7 +903,7 @@ static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L
             }
         }
         for (i = 0; i < n; i++) {
-            int32_t L = bl[i], R = br[i], x;
+            int32_t L = bl[i], R = br[i];
             {   /* WIDTH: 0 mono, 50 as it is, 100 the sides doubled and the dry voice spread by its own echo 10 ms
                  * later, added on one side and taken off the other (it cancels in mono) */
                 int32_t mid = (L + R) >> 1, side = (L - R) >> 1, h;
@@ -889,9 +911,14 @@ static void dsp_render(int32_t *out, uint32_t n)        /* n == AB_BLOCK; out: L
                 st.haas[st.haas_w & 511u] = (int16_t)ab_clamp(hx[i], -32767, 32767);
                 h = (st.haas[(st.haas_w - 441u) & 511u] * haas_k) >> 15;
                 st.haas_w++;
-                L = mid + side + h;
-                R = mid - side - h;
+                bl[i] = mid + side + h;
+                br[i] = mid - side - h;
             }
+        }
+        tape_block(bl, br, n);                   /* MASTER TAPE: the very end */
+        for (i = 0; i < n; i++) {
+            int32_t L = bl[i], R = br[i], x;
+            loop_out(L, R);
             L = (ab_softclip(L) * master) >> 15;
             R = (ab_softclip(R) * master) >> 15;
             out[2u * i] = L;

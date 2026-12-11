@@ -1,0 +1,414 @@
+/* ABYSS v1.3: TEXTURE, LOOP, MASTER TAPE. Part of abyss_dsp.c's translation unit (included from it).
+ *
+ *   TEXTURE   a second sound source beside the voices, stereo, not played by the keys (FEEDBACK follows them):
+ *             FEEDBACK  a guitar amp howling: a distorted bed with two or three feedback tones that bloom, hold for
+ *                       seconds, jump to another harmonic, now and then swoop; on the note played, else wandering
+ *             SHRED     a harsh wall cut into random slices: white, rumble, crushed, buzz, scream, gaps
+ *   LOOP      the output fed back into the input (the FM-1's out patched into its in): through its own copy of the
+ *             filter (CUTOFF / RESONANCE pick where it howls), the drive, delays, reverb and tape again. A limiter in
+ *             the loop keeps a runaway bounded; 0 = no loop.
+ *   TAPE      the very end, after everything: SATURATE, WOBBLE (wow + flutter), TONE (worn: the highs go), DAMAGE
+ *             (hiss, crinkle, dropouts). Each at 0 is a straight wire.
+ * All of it has its own random generator: with TEXTURE, LOOP and TAPE at 0 a sound is bit for bit as before. */
+
+static uint32_t tx_rng = 0x2545F491u;
+static inline uint32_t tx_rand(void)
+{
+    uint32_t x = tx_rng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return tx_rng = x;
+}
+static inline int32_t tx_rnd(int32_t lo, int32_t hi) { return lo + (int32_t)(tx_rand() % (uint32_t)(hi - lo + 1)); }
+static inline int32_t tx_sin(uint32_t ph)
+{
+    uint32_t i = ph >> 22;
+    int32_t a = AB_SINE[i], b = AB_SINE[i + 1u];
+    return a + (((b - a) * (int32_t)((ph >> 7) & 0x7FFFu)) >> 15);
+}
+/* a one-pole low-pass coefficient (Q14) from the cutoff knob's scale (0..127: 20 Hz .. 18 kHz) */
+static int32_t tx_lpk(int32_t idx)
+{
+    int32_t k = 4 * (int32_t)AB_CUT_F[ab_clamp(idx, 0, 127)];
+    return k > 16384 ? 16384 : k;
+}
+
+/* ---------------------------------------------------------------- TEXTURE --- */
+/* harmonic h above a root, in 1/64 semitone */
+static const int16_t AB_HARM64[16] = {0,0,768,1217,1536,1783,1985,2156,2304,2435,2551,2657,2753,2842,2924,3000};
+#define TX_NT 3u                       /* FEEDBACK: tones at once */
+#define TX_BLK_MS(ms) ((uint32_t)((ms) * 44117u / 32000u))   /* milliseconds in blocks */
+static struct {
+    /* FEEDBACK */
+    uint32_t ph[TX_NT];
+    int32_t amp[TX_NT], tamp[TX_NT];   /* Q15 */
+    int32_t rate[TX_NT];               /* the bloom / fade speed: Q15 per block */
+    uint32_t hold[TX_NT];              /* blocks left before the tone lets go */
+    uint8_t harm[TX_NT], live[TX_NT];
+    int32_t drift[TX_NT];              /* 1/64 semitone: a slow wander */
+    int32_t pb[TX_NT];                 /* each tone's pitch (free: kept from its birth; on a key: follows it) */
+    uint32_t sw_t, sw_n;               /* the swoop (tone 2): where in it, how long (blocks) */
+    int32_t sw_a;                      /* its depth, 1/64 semitone */
+    int32_t f0, f0_tgt;                /* the root, 1/64 semitone */
+    uint32_t f0_hold;
+    int32_t bed[2], bed2[2];           /* the bed's low-passes */
+    int32_t lp[2][2], dc[2], lo[2];    /* the output's two poles, the fuzz's DC blocker (Q8), the presence split */
+    int32_t breath;                    /* a slow swell over everything */
+    /* SHRED */
+    uint32_t sl_left, sl_len;
+    uint8_t sl_kind;
+    int32_t sl_amp, sl_gl, sl_gr, sl_k, sl_drv;
+    uint32_t sl_ph, sl_inc, sl_hn, sl_hlen;
+    int32_t sl_hold, sl_brown, sl_f[2];
+    int32_t g;                         /* the level, smoothed */
+} tx;
+
+static uint32_t tx_keyed(void)         /* a key is held (any voice) */
+{
+    uint32_t k;
+    if (ab.gate)
+        return 1;
+    for (k = 0; k < AB_NV; k++)
+        if (ab.vgate[k])
+            return 1;
+    return 0;
+}
+
+/* FEEDBACK, once a block: the root, each tone's life, the swoop */
+static void tx_fb_ctl(int32_t motion, uint32_t *inc)
+{
+    static const uint8_t HK[6] = {1, 1, 2, 2, 3, 4}, HW[8] = {2, 2, 3, 3, 4, 4, 5, 6};
+    static const uint8_t ROOT[9] = {28, 31, 33, 35, 36, 38, 40, 43, 45};   /* E1 .. A2: wandering */
+    uint32_t k, keyed = tx_keyed();
+    int32_t hmin = TX_BLK_MS(9000 - motion * 85), hmax = TX_BLK_MS(22000 - motion * 190);   /* 9..0.5 s, 22..3 s */
+    if (keyed)
+        tx.f0_tgt = (int32_t)ab.note * 64;
+    else if (!tx.f0_hold--) {
+        tx.f0_tgt = (int32_t)ROOT[tx_rand() % 9u] * 64;
+        tx.f0_hold = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(5000), (int32_t)TX_BLK_MS(14000));
+    }
+    if (!tx.f0)
+        tx.f0 = tx.f0_tgt;
+    tx.f0 += (tx.f0_tgt - tx.f0) >> 5;                 /* ~50 ms: it slides onto a new note */
+    tx.breath += ((int32_t)(tx_rand() >> 18) - 8192 - tx.breath) >> 9;
+    for (k = 0; k < TX_NT; k++) {
+        int32_t p;
+        if (tx.live[k]) {
+            if (tx.hold[k])
+                tx.hold[k]--;
+            else
+                tx.tamp[k] = 0;                         /* it lets go */
+        } else if (tx.amp[k] < 300) {                   /* gone: a new tone blooms, on another harmonic */
+            uint8_t h = keyed ? HK[tx_rand() % 6u] : !k ? (uint8_t)(1u + tx_rand() % 2u) : HW[tx_rand() % 8u];
+            if (k && h == tx.harm[0])
+                h++;
+            tx.harm[k] = h;
+            tx.tamp[k] = tx_rnd(14000, 30000) >> (k == 2u);   /* (the third one quieter) */
+            tx.rate[k] = tx_rnd(25, 120);
+            tx.hold[k] = (uint32_t)tx_rnd(hmin, hmax);
+            tx.live[k] = 1;
+            tx.pb[k] = tx.f0_tgt + AB_HARM64[h & 15u];
+        }
+        if (tx.live[k] && !tx.tamp[k] && tx.amp[k] < 300)
+            tx.live[k] = 0;
+        if (tx.amp[k] < tx.tamp[k])
+            tx.amp[k] += ((tx.tamp[k] - tx.amp[k]) * tx.rate[k] >> 12) + 1;
+        else
+            tx.amp[k] -= ((tx.amp[k] - tx.tamp[k]) >> 4) + 1;   /* it lets go faster than it grows */
+        if (tx.amp[k] < 0)
+            tx.amp[k] = 0;
+        tx.drift[k] += (tx_rnd(-12, 12) - (tx.drift[k] >> 3));
+        if (keyed)
+            tx.pb[k] = tx.f0 + AB_HARM64[tx.harm[k] & 15u];
+        p = tx.pb[k] + (tx.drift[k] >> 3);
+        if (k == 2u && tx.sw_n) {                       /* the swoop: up (or down) and back, a half sine */
+            p += (tx.sw_a * tx_sin((0x80000000u / tx.sw_n) * tx.sw_t)) >> 15;
+            if (++tx.sw_t >= tx.sw_n)
+                tx.sw_n = 0;
+        }
+        inc[k] = ab_pitch_inc(ab_clamp(p, 0, 131 * 64));
+    }
+    if (!tx.sw_n && motion && (tx_rand() & 0xFFFFu) < (uint32_t)motion / 12u + 1u) {   /* a swoop: ~every 12 s at 50 */
+        tx.sw_n = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(700), (int32_t)TX_BLK_MS(2200));
+        tx.sw_t = 0;
+        tx.sw_a = tx_rnd(128, 450) * (tx_rand() & 1u ? 1 : -1);
+    }
+}
+
+/* SHRED: a new slice */
+static void tx_slice(int32_t motion, int32_t tone)
+{
+    int32_t lmin = 3500 - motion * 33, lmax = 26000 - motion * 235;   /* 80..5 ms, 590..60 ms (samples) */
+    int32_t pan = tx_rnd(-70, 70);
+    tx.sl_len = tx.sl_left = (uint32_t)tx_rnd(lmin < 220 ? 220 : lmin, lmax < 2600 ? 2600 : lmax);
+    tx.sl_kind = (uint8_t)(tx_rand() % 6u);
+    if (tx.sl_kind == 5u && (int32_t)(tx_rand() % 100u) > 15 + motion / 3)
+        tx.sl_kind = (uint8_t)(tx_rand() % 5u);         /* gaps: rare when slow, more when busy */
+    tx.sl_amp = tx_rnd(13000, 23000);
+    tx.sl_gl = (100 - pan) * 23170 / 100;
+    tx.sl_gr = (100 + pan) * 23170 / 100;
+    tx.sl_k = tx_lpk(tx_rnd(70, 96) + tone * 30 / 100);   /* its colour */
+    tx.sl_drv = tx_rnd(2, 9);
+    tx.sl_inc = ab_pitch_inc(tx_rnd(tx.sl_kind == 4u ? 76 : 28, tx.sl_kind == 4u ? 100 : 70) * 64);
+    tx.sl_hlen = (uint32_t)tx_rnd(2, 60);               /* CRUSH: one sample kept of 2..60 */
+}
+
+/* TEXTURE into bl / br */
+static __attribute__((noinline)) void tx_render(int32_t *bl, int32_t *br, uint32_t n)
+{
+    uint32_t i, type = (uint32_t)ab.p[P_TXTYPE];
+    int32_t motion = ab.p[P_TXMOT], tone = ab.p[P_TXTONE];
+    int32_t g0 = tx.g, g1 = pct_q15(ab.p[P_TXLVL]);
+    int32_t ok = tx_lpk(72 + tone * 55 / 100);          /* the output's low-pass: ~1.1 kHz .. 15 kHz */
+    tx.g = g1;
+    if (type == TX_FEEDBACK) {
+        uint32_t inc[TX_NT], k;
+        int32_t gtl[TX_NT], gtr[TX_NT], bk = tx_lpk(98), bk2 = tx_lpk(40), pk = tx_lpk(80);
+        static const int16_t PAN[TX_NT] = {0, -60, 60};
+        tx_fb_ctl(motion, inc);
+        for (k = 0; k < TX_NT; k++) {
+            int32_t a = (tx.amp[k] * (32767 + tx.breath)) >> 15;
+            gtl[k] = (a * (100 - PAN[k])) / 100;
+            gtr[k] = (a * (100 + PAN[k])) / 100;
+        }
+        for (i = 0; i < n; i++) {
+            uint32_t ch;
+            int32_t s[TX_NT];
+            for (k = 0; k < TX_NT; k++) {
+                s[k] = tx_sin(tx.ph[k]);
+                tx.ph[k] += inc[k];
+            }
+            for (ch = 0; ch < 2u; ch++) {
+                int32_t w = (int32_t)tx_rand() >> 16, x, y, *gt = ch ? gtr : gtl;
+                tx.bed[ch] += ((w - tx.bed[ch]) * bk) >> 14;           /* the bed: dark noise, a low rumble under */
+                tx.bed2[ch] += ((w - tx.bed2[ch]) * bk2) >> 14;
+                x = (tx.bed[ch] >> 2) + tx.bed2[ch] * 2;
+                x += ((s[0] * (gt[0] >> 2)) >> 12) + ((s[1] * (gt[1] >> 2)) >> 12) + ((s[2] * (gt[2] >> 2)) >> 12);
+                y = ab_softclip(x * 5 + 5000);                          /* the amp, pushed: asymmetric fuzz */
+                y -= tx.dc[ch] >> 8;
+                tx.dc[ch] += (y * 256 - tx.dc[ch]) >> 9;
+                y = ab_softclip(y * 2);
+                tx.lp[ch][0] += ((y - tx.lp[ch][0]) * ok) >> 14;        /* the cabinet: two poles */
+                tx.lp[ch][1] += ((tx.lp[ch][0] - tx.lp[ch][1]) * ok) >> 14;
+                y = tx.lp[ch][1];
+                tx.lo[ch] += ((y - tx.lo[ch]) * pk) >> 14;              /* presence: +6 dB above ~800 Hz */
+                y = ab_clamp(y + (y - tx.lo[ch]), -65535, 65535);
+                y = (y * (g0 + (((g1 - g0) * (int32_t)i) >> 5))) >> 15;
+                (ch ? br : bl)[i] += (y * 3) >> 3;
+            }
+        }
+    } else {                                             /* SHRED */
+        for (i = 0; i < n; i++) {
+            int32_t w = (int32_t)tx_rand() >> 16, x, e, y;
+            uint32_t left;
+            if (!tx.sl_left)
+                tx_slice(motion, tone);
+            left = --tx.sl_left;
+            switch (tx.sl_kind) {
+            case 0: x = w; break;                                        /* white, hot */
+            case 1:                                                      /* rumble: brown noise overdriven */
+                tx.sl_brown += (w >> 3) - (tx.sl_brown >> 6);
+                x = tx.sl_brown * 2;
+                break;
+            case 2:                                                      /* crushed: held noise */
+                if (++tx.sl_hn >= tx.sl_hlen) {
+                    tx.sl_hn = 0;
+                    tx.sl_hold = w;
+                }
+                x = tx.sl_hold;
+                break;
+            case 3:                                                      /* buzz: a square through the noise */
+                x = (tx.sl_ph & 0x80000000u ? 24000 : -24000) + (w >> 1);
+                tx.sl_ph += tx.sl_inc;
+                break;
+            case 4:                                                      /* scream: a high tone torn by the noise */
+                x = tx_sin(tx.sl_ph);
+                tx.sl_ph += tx.sl_inc + (uint32_t)(w * 4000);
+                break;
+            default: x = 0; break;                                       /* a gap */
+            }
+            y = ab_softclip(x * tx.sl_drv);
+            tx.sl_f[0] += ((y - tx.sl_f[0]) * tx.sl_k) >> 14;
+            y = tx.sl_f[0];
+            e = tx.sl_amp;                                               /* 1.5 ms in and out: cuts, not clicks */
+            if (tx.sl_len - left < 64u)
+                e = (e * (int32_t)(tx.sl_len - left)) >> 6;
+            else if (left < 64u)
+                e = (e * (int32_t)left) >> 6;
+            y = (y * e) >> 15;
+            tx.lp[0][0] += ((y - tx.lp[0][0]) * ok) >> 14;
+            y = (tx.lp[0][0] * (g0 + (((g1 - g0) * (int32_t)i) >> 5))) >> 15;
+            bl[i] += (y * tx.sl_gl) >> 15;
+            br[i] += (y * tx.sl_gr) >> 15;
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- LOOP --- */
+#define LP_N 2048u                     /* 46 ms */
+static int16_t ab_loop[LP_N] AB_POOL;
+static struct {
+    uint32_t w;                        /* samples written */
+    int32_t d, d_tgt;                  /* the loop's extra length, samples Q8 (it glides) */
+    uint32_t d_hold;
+    int32_t lp, bp, f;                 /* its filter (SVF, as a voice's) */
+    int32_t env, dc;                   /* the limiter's follower; the DC blocker (Q8) */
+    int32_t g;                         /* the amount, smoothed */
+} lo;
+
+/* the loop's return into bl / br: what came out AB_BLOCK + d samples ago, through the filter, limited */
+static __attribute__((noinline)) void loop_in(int32_t *bl, int32_t *br, uint32_t n, int32_t f_t, int32_t damp,
+                                              uint32_t ftype)
+{
+    uint32_t i;
+    int32_t g0 = lo.g, amt = ab.p[P_LOOP], g1 = amt * amt * 52 / 10;   /* 100: x 1.6 (Q15: 52000); past ~60 it runs away */
+    lo.g = g1;
+    if (!lo.d_hold--) {                                 /* the howl hunts: a new length every few seconds */
+        lo.d_tgt = tx_rnd(90, 1100) << 8;
+        lo.d_hold = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(2500), (int32_t)TX_BLK_MS(9000));
+    }
+    lo.d += (lo.d_tgt - lo.d) >> 6;
+    lo.f += (f_t - lo.f) >> 1;
+    for (i = 0; i < n; i++) {
+        uint32_t rp = lo.w + i - AB_BLOCK - (uint32_t)(lo.d >> 8), f2;
+        int32_t a = ab_loop[rp & (LP_N - 1u)], b = ab_loop[(rp - 1u) & (LP_N - 1u)];
+        int32_t x = a + (((b - a) * (lo.d & 255)) >> 8), hp = 0, y, m;
+        x = ab_clamp(x, -65535, 65535);
+        for (f2 = 0; f2 < 2u; f2++) {
+            lo.lp += (lo.f * lo.bp) >> 14;
+            hp = ab_clamp(x - lo.lp - ((damp * lo.bp) >> 14), -131071, 131071);
+            lo.bp = ab_clamp(lo.bp + ((lo.f * hp) >> 14), -65535, 65535);
+            lo.lp = ab_clamp(lo.lp, -65535, 65535);
+        }
+        y = ftype == F_LP ? lo.lp : ftype == F_BP ? lo.bp : ab_clamp(hp, -65535, 65535);
+        y = ((y >> 1) * (g0 + (((g1 - g0) * (int32_t)i) >> 5))) >> 14;
+        m = y < 0 ? -y : y;                             /* the limiter: fast down, slow back */
+        lo.env += m > lo.env ? (m - lo.env) >> 3 : -((lo.env - m) >> 11);
+        if (lo.env > 16000)
+            y = ab_clamp(y, -131071, 131071) * 16000 / lo.env;
+        y = ab_softclip(y);
+        bl[i] += y;
+        br[i] += y;
+    }
+}
+/* the output into the loop (mono, DC-blocked) */
+static inline void loop_out(int32_t L, int32_t R)
+{
+    int32_t x = (L + R) >> 1;
+    x -= lo.dc >> 8;
+    lo.dc += (x * 256 - lo.dc) >> 11;
+    ab_loop[lo.w++ & (LP_N - 1u)] = (int16_t)ab_clamp(x, -32767, 32767);
+}
+
+/* ---------------------------------------------------------------- MASTER TAPE --- */
+#define TP_N 2048u                     /* 46 ms of each channel */
+static int16_t ab_tape[2][TP_N] AB_POOL;
+static struct {
+    uint32_t w;
+    uint32_t wow_ph, flt_ph;
+    int32_t wow_rnd, flt_rnd, x, d;    /* the wander of each; x: on the tape (4096) or straight (0), fading; d: the delay */
+    int32_t lp[2][2], dc[2];
+    int32_t hiss[2][2], crk;
+    uint32_t drop_n, drop_len;         /* a dropout: samples left, its length */
+    int32_t drop_d, gain;              /* its depth; the gain now (Q15) */
+} tp;
+
+static __attribute__((noinline)) void tape_block(int32_t *bl, int32_t *br, uint32_t n)
+{
+    int32_t sat = ab.p[P_TSAT], wob = ab.p[P_TWOB], ton = ab.p[P_TTONE], dmg = ab.p[P_TDMG];
+    int32_t sg = 256 + sat * 8, sc = 32768 * 100 / (100 + sat * 2);   /* SATURATE: x1 .. x4.1 in, back down out */
+    int32_t tk = ton ? tx_lpk(122 - ton * 32 / 100) : 16384;          /* TONE: 14 kHz .. 2.3 kHz */
+    int32_t base, depth, fdep, xt = wob ? 4096 : 0, d0, d1;
+    uint32_t i;
+    if (!sat && !wob && !ton && !dmg && !tp.x && !tp.drop_n)
+        return;
+    tp.wow_ph += 1700000u + (uint32_t)(tp.wow_rnd * 4);      /* ~0.55 Hz, drifting */
+    tp.flt_ph += 28000000u + (uint32_t)(tp.flt_rnd * 64);    /* ~9 Hz */
+    tp.wow_rnd += (((int32_t)(tx_rand() >> 16) - 32768) - tp.wow_rnd) >> 6;
+    tp.flt_rnd += (((int32_t)(tx_rand() >> 16) - 32768) - tp.flt_rnd) >> 3;
+    depth = wob * wob / 6;                                    /* wow: 100 = +-4.7 ms */
+    fdep = wob / 2;                                           /* flutter: 100 = +-0.15 ms */
+    base = 300 << 8;                                          /* 6.8 ms behind (samples, Q8) */
+    d0 = tp.d ? tp.d : base;
+    d1 = base + ((tx_sin(tp.wow_ph) * depth) >> 10) + ((tx_sin(tp.flt_ph) * fdep) >> 10);
+    tp.d = d1;
+    for (i = 0; i < n; i++) {
+        int32_t L = bl[i], R = br[i];
+        if (tp.x || xt) {                                     /* WOBBLE: read the tape a little early or late */
+            int32_t d = d0 + (((d1 - d0) * (int32_t)i) >> 5);
+            uint32_t rp = tp.w - (uint32_t)(d >> 8), c;
+            int32_t fr = d & 255;
+            tp.x += xt > tp.x ? 2 : xt < tp.x ? -2 : 0;     /* 46 ms between straight and the tape */
+            ab_tape[0][tp.w & (TP_N - 1u)] = (int16_t)ab_clamp(L >> 1, -32767, 32767);   /* (half: room) */
+            ab_tape[1][tp.w & (TP_N - 1u)] = (int16_t)ab_clamp(R >> 1, -32767, 32767);
+            tp.w++;
+            for (c = 0; c < 2u; c++) {
+                int32_t a = ab_tape[c][rp & (TP_N - 1u)], b = ab_tape[c][(rp - 1u) & (TP_N - 1u)];
+                int32_t y = (a + (((b - a) * fr) >> 8)) * 2, *v = c ? &R : &L;
+                *v += (ab_clamp(y - *v, -131071, 131071) * tp.x) >> 12;
+            }
+        }
+        if (sat) {                                            /* SATURATE: compression, soft round top */
+            L = (ab_softclip((ab_clamp(L, -65535, 65535) * sg) >> 8) * sc) >> 15;
+            R = (ab_softclip((ab_clamp(R, -65535, 65535) * sg) >> 8) * sc) >> 15;
+        }
+        if (ton) {                                            /* TONE: worn, two poles */
+            tp.lp[0][0] += ((L - tp.lp[0][0]) * tk) >> 14;
+            tp.lp[0][1] += ((tp.lp[0][0] - tp.lp[0][1]) * tk) >> 14;
+            tp.lp[1][0] += ((R - tp.lp[1][0]) * tk) >> 14;
+            tp.lp[1][1] += ((tp.lp[1][0] - tp.lp[1][1]) * tk) >> 14;
+            L = tp.lp[0][1];
+            R = tp.lp[1][1];
+        }
+        if (dmg || tp.drop_n) {                               /* DAMAGE */
+            uint32_t r = tx_rand();
+            int32_t tg = 32767, h;
+            if (tp.drop_n) {                                  /* a dropout: down, held, back */
+                uint32_t at = tp.drop_len - tp.drop_n;
+                tg = 32767 - tp.drop_d;
+                if (at < 220u)
+                    tg = 32767 - (int32_t)((tp.drop_d * (int32_t)at) / 220);
+                else if (tp.drop_n < 440u)
+                    tg = 32767 - (int32_t)((tp.drop_d * (int32_t)tp.drop_n) / 440);
+                tp.drop_n--;
+            } else if ((r & 0xFFFFFFu) < (uint32_t)(dmg * dmg) / 52u) {  /* 100: about one every 2 s */
+                tp.drop_len = tp.drop_n = 880u + (r >> 20) * 4u;          /* 20 .. 390 ms */
+                tp.drop_d = 18000 + (int32_t)((r >> 8) & 0x3FFFu);       /* -6 .. -30 dB */
+            }
+            tp.gain = tg;
+            L = (L * tp.gain) >> 15;
+            R = (R * tp.gain) >> 15;
+            {                                                 /* hiss: bright (a first difference), quiet */
+                uint32_t q = tx_rand(), c;
+                for (c = 0; c < 2u; c++) {
+                    h = (int32_t)(int16_t)(c ? q >> 16 : q & 0xFFFFu);
+                    tp.hiss[c][0] = h - (tp.hiss[c][1] >> 1);
+                    tp.hiss[c][1] = h;
+                }
+            }
+            if ((r >> 20) < (uint32_t)dmg / 25u)              /* crinkle: tiny clicks, ~40 a second at 100 */
+                tp.crk = (int32_t)(r & 0x400u ? 2500 : -2500) * dmg / 100;
+            tp.crk -= tp.crk >> 3;
+            L += ((tp.hiss[0][0] * dmg * dmg) >> 19) + tp.crk;   /* 100: about -32 dB */
+            R += ((tp.hiss[1][0] * dmg * dmg) >> 19) + tp.crk;
+        }
+        bl[i] = L;
+        br[i] = R;
+    }
+}
+
+/* everything above back to silence (dsp_init) */
+static void fx3_init(void)
+{
+    uint32_t i;
+    uint8_t *z;
+    z = (uint8_t *)&tx; for (i = 0; i < sizeof tx; i++) z[i] = 0;
+    z = (uint8_t *)&lo; for (i = 0; i < sizeof lo; i++) z[i] = 0;
+    z = (uint8_t *)&tp; for (i = 0; i < sizeof tp; i++) z[i] = 0;
+    for (i = 0; i < LP_N; i++)
+        ab_loop[i] = 0;
+    for (i = 0; i < 2u * TP_N; i++)
+        ab_tape[i / TP_N][i % TP_N] = 0;
+    tx_rng = 0x2545F491u;
+}
