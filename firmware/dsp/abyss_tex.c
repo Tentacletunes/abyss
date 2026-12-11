@@ -4,6 +4,14 @@
  *             FEEDBACK  a guitar amp howling: a distorted bed with two or three feedback tones that bloom, hold for
  *                       seconds, jump to another harmonic, now and then swoop; on the note played, else wandering
  *             SHRED     a harsh wall cut into random slices: white, rumble, crushed, buzz, scream, gaps
+ *             HOWL      a mic too near its speaker: one piercing tone that swells till it clips, jumps to another
+ *                       of the room's modes, beats against a second one, now and then collapses and comes back
+ *             HUM       a grounding fault: 50 Hz hum (TONE: from the round hum to the spiky buzz); a loose jack
+ *                       touched now and then (MOTION): the buzz jumps, scratches, crackles
+ *             CABLE     a bad cable: crackle, pops, a scratchy pot - and the whole sound cutting out (LEVEL: how
+ *                       loud the crackle and how deep the cuts; MOTION: how bad)
+ *             STATIC    a radio between stations: hiss that fades, heterodyne whistles gliding, tuning sweeps,
+ *                       garbled voices, crashes
  *   LOOP      the output fed back into the input (the FM-1's out patched into its in): through its own copy of the
  *             filter (CUTOFF / RESONANCE pick where it howls), the drive, delays, reverb and tape again. A limiter in
  *             the loop keeps a runaway bounded; 0 = no loop.
@@ -61,6 +69,18 @@ static struct {
     int32_t sl_amp, sl_gl, sl_gr, sl_k, sl_drv;
     uint32_t sl_ph, sl_inc, sl_hn, sl_hlen;
     int32_t sl_hold, sl_brown, sl_f[2];
+    /* HOWL */
+    uint32_t hw_ph[2], hw_hold;
+    int32_t hw_p, hw_pt, hw_a, hw_at, hw_det, hw_wob;
+    /* HUM */
+    uint32_t hm_ph, hm_touch, hm_sh;
+    int32_t hm_g, hm_gt, hm_crk[2];
+    /* CABLE */
+    uint32_t cb_left, cb_len, cb_kind;
+    int32_t cb_cut, cb_pop, cb_crk[2], cb_lp, cb_bp, cb_f;
+    /* STATIC */
+    uint32_t sx_ph, sx_hold, sx_frag, sx_sweep, sx_swn;
+    int32_t sx_p, sx_pt, sx_wa, sx_wat, sx_fade, sx_fadet, sx_syl, sx_sylt, sx_lp[2], sx_hp[2], sx_bl, sx_bb, sx_crash;
     int32_t g;                         /* the level, smoothed */
 } tx;
 
@@ -154,6 +174,207 @@ static void tx_slice(int32_t motion, int32_t tone)
     tx.sl_hlen = (uint32_t)tx_rnd(2, 60);               /* CRUSH: one sample kept of 2..60 */
 }
 
+/* the level ramped over the block */
+#define TX_G(i) (g0 + (((g1 - g0) * (int32_t)(i)) >> 5))
+
+/* HOWL */
+static void tx_howl(int32_t *bl, int32_t *br, uint32_t n, int32_t motion, int32_t ok, int32_t g0, int32_t g1)
+{
+    uint32_t i, inc0, inc1;
+    if (!tx.hw_hold) {                                   /* a new mode: jump there, or collapse first */
+        int32_t lo_ = 4000 - motion * 32, hi = 16000 - motion * 120;   /* blocks/ms: 4..0.8 s, 16..4 s */
+        tx.hw_hold = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(lo_), (int32_t)TX_BLK_MS(hi));
+        if (tx.hw_a > 4000 && (tx_rand() % 100u) < 30u) {
+            tx.hw_at = 0;                                /* it breaks off ... */
+            tx.hw_hold = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(150), (int32_t)TX_BLK_MS(900));
+        } else {
+            tx.hw_pt = tx_rnd(79, 103) * 64 + tx_rnd(-32, 32);   /* 780 Hz .. 3.1 kHz */
+            tx.hw_det = tx_rnd(10, 45) * (tx_rand() & 1u ? 1 : -1);
+            tx.hw_at = tx_rnd(24000, 32767);
+        }
+    }
+    tx.hw_hold--;
+    if (!tx.hw_p)
+        tx.hw_p = tx.hw_pt;
+    tx.hw_p += (tx.hw_pt - tx.hw_p) >> 3;                /* a quick slide onto the new mode */
+    if (tx.hw_a < tx.hw_at)
+        tx.hw_a += (tx.hw_a >> 5) + 12;                  /* it swells: exponential, ~0.3 s */
+    else
+        tx.hw_a -= ((tx.hw_a - tx.hw_at) >> 2) + 1;      /* and breaks fast */
+    if (tx.hw_a < 0)
+        tx.hw_a = 0;
+    tx.hw_wob += (tx_rnd(-6, 6) - (tx.hw_wob >> 4));      /* the mic moving: a wavering pitch */
+    inc0 = ab_pitch_inc(tx.hw_p + (tx.hw_wob >> 2));
+    inc1 = ab_pitch_inc(tx.hw_p + tx.hw_det);
+    for (i = 0; i < n; i++) {
+        int32_t a = tx_sin(tx.hw_ph[0]), b = tx_sin(tx.hw_ph[1]), w = (int32_t)tx_rand() >> 19, c;
+        tx.hw_ph[0] += inc0;
+        tx.hw_ph[1] += inc1;
+        a = (a * (tx.hw_a >> 1)) >> 14;
+        b = (b * (tx.hw_a >> 1)) >> 15;
+        for (c = 0; c < 2; c++) {
+            int32_t x = a + (c ? (b * 3) >> 2 : b >> 2) + w, y;
+            y = ab_softclip(ab_clamp(x * 2, -40000, 40000));   /* the speaker at its limit */
+            tx.lp[c][0] += ((y - tx.lp[c][0]) * ok) >> 14;
+            y = (tx.lp[c][0] * TX_G(i)) >> 15;
+            (c ? br : bl)[i] += (y * 5) >> 4;
+        }
+    }
+}
+
+/* HUM */
+static void tx_hum(int32_t *bl, int32_t *br, uint32_t n, int32_t motion, int32_t tone, int32_t ok, int32_t g0, int32_t g1)
+{
+    uint32_t i, inc = 4867746u;                          /* 50 Hz */
+    int32_t buzz = tone * 327, hum = 32767 - buzz;
+    if (!tx.hm_touch && motion && (tx_rand() & 0xFFFFu) < (uint32_t)(motion * motion) / 300u + (uint32_t)motion / 4u) {
+        tx.hm_touch = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(60), (int32_t)TX_BLK_MS(700));    /* the jack touched */
+        tx.hm_sh = 0;
+    }
+    if (tx.hm_touch) {
+        tx.hm_touch--;
+        if (!tx.hm_sh--) {                               /* while touched: the buzz jumps about */
+            tx.hm_gt = tx_rand() & 3u ? tx_rnd(0, 65535) : 0;
+            tx.hm_sh = (uint32_t)tx_rnd(1, 12);
+        }
+    } else
+        tx.hm_gt = 32767;
+    if (!tx.hm_g)
+        tx.hm_g = 32767;
+    for (i = 0; i < n; i++) {
+        uint32_t ph = tx.hm_ph, c;
+        int32_t s1 = tx_sin(ph), s2 = tx_sin(ph * 2u), s3 = tx_sin(ph * 3u), q, x;
+        tx.hm_ph += inc;
+        q = (s1 * s1) >> 15;                             /* sin^8: a sharp spike every half cycle, 100 Hz */
+        q = (q * q) >> 15;
+        q = ((q * q) >> 15) - 8900;
+        x = (((s1 + (s2 >> 1) + (s3 >> 2)) >> 1) * hum >> 15) + ((q * 3 * (buzz >> 1)) >> 14);
+        tx.hm_g += (tx.hm_gt - tx.hm_g) >> 5;
+        x = ((x >> 2) * (tx.hm_g >> 1)) >> 12;
+        for (c = 0; c < 2u; c++) {
+            int32_t y;
+            if (tx.hm_touch && (tx_rand() & 127u) == 0u) /* crackle while it is touched */
+                tx.hm_crk[c] = (int32_t)(tx_rand() & 1u ? 16000 : -16000);
+            tx.hm_crk[c] -= tx.hm_crk[c] >> 2;
+            y = ab_softclip(x + tx.hm_crk[c]);
+            tx.lp[c][0] += ((y - tx.lp[c][0]) * ok) >> 14;
+            y = (tx.lp[c][0] * TX_G(i)) >> 15;
+            (c ? br : bl)[i] += y >> 1;
+        }
+    }
+}
+
+/* CABLE: it also cuts the sound already in bl / br */
+static void tx_cable(int32_t *bl, int32_t *br, uint32_t n, int32_t motion, int32_t tone, int32_t ok, int32_t g0, int32_t g1)
+{
+    uint32_t i;
+    int32_t depth = g1, cut_t = 32767, fk;
+    if (!tx.cb_left && (tx_rand() & 0xFFFFu) < (uint32_t)(motion * motion) / 120u + 2u) {
+        tx.cb_kind = tx_rand() % 4u;                     /* 0 crackle burst, 1 a cut, 2 a pop, 3 the pot scratched */
+        tx.cb_len = tx.cb_left = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(30), (int32_t)TX_BLK_MS(tx.cb_kind == 1u ? 450 : 700));
+        if (tx.cb_kind == 2u) {
+            tx.cb_pop = (int32_t)(tx_rand() & 1u ? 30000 : -30000);
+            tx.cb_left = 1;
+        }
+    }
+    if (tx.cb_left) {
+        tx.cb_left--;
+        if (tx.cb_kind == 1u)
+            cut_t = 32767 - depth;
+    }
+    fk = 2000 + (int32_t)((tx.cb_len - tx.cb_left) * 9000u / (tx.cb_len + 1u));   /* the pot: a sweep */
+    for (i = 0; i < n; i++) {
+        uint32_t r = tx_rand(), c;
+        int32_t w = (int32_t)r >> 16, x = 0, hp;
+        tx.cb_cut += (cut_t - tx.cb_cut) >> 4;           /* (0.4 ms: abrupt, not a click) */
+        if (!tx.cb_cut && cut_t)
+            tx.cb_cut = 1;
+        if (tx.cb_cut < 32767) {
+            bl[i] = (bl[i] * tx.cb_cut) >> 15;
+            br[i] = (br[i] * tx.cb_cut) >> 15;
+        }
+        if (tx.cb_left && tx.cb_kind == 3u) {            /* the pot: noise through a moving band-pass */
+            hp = w - tx.cb_lp - (tx.cb_bp >> 2);
+            tx.cb_bp = ab_clamp(tx.cb_bp + ((fk * hp) >> 14), -65535, 65535);
+            tx.cb_lp = ab_clamp(tx.cb_lp + ((fk * tx.cb_bp) >> 14), -65535, 65535);
+            x = (tx.cb_bp * ((r >> 8) & 1u ? 3 : 1)) >> 1;   /* scratchy */
+        }
+        x += tx.cb_pop;
+        tx.cb_pop -= tx.cb_pop >> 7;
+        for (c = 0; c < 2u; c++) {
+            uint32_t dens = tx.cb_left && (tx.cb_kind == 0u || tx.cb_kind == 1u) ? 7u : 1023u;
+            int32_t y;
+            if (((r >> (8u + c * 10u)) & 1023u) < (dens == 7u ? 140u : 2u + (uint32_t)motion / 30u))
+                tx.cb_crk[c] = (int32_t)((r >> (20u + c)) & 1u ? 26000 : -26000) * (dens == 7u ? 1 : 2) / 2;
+            tx.cb_crk[c] -= tx.cb_crk[c] >> (1 + tone / 30);   /* TONE: sharp ticks .. duller pops */
+            y = ab_softclip(x + tx.cb_crk[c]);
+            tx.lp[c][0] += ((y - tx.lp[c][0]) * ok) >> 14;
+            y = (tx.lp[c][0] * TX_G(i)) >> 15;
+            (c ? br : bl)[i] += y >> 1;
+        }
+    }
+}
+
+/* STATIC */
+static void tx_static(int32_t *bl, int32_t *br, uint32_t n, int32_t motion, int32_t tone, int32_t ok, int32_t g0, int32_t g1)
+{
+    uint32_t i, inc;
+    int32_t bk = tx_lpk(96 + tone / 4), hk = tx_lpk(60), sk = tx_lpk(88);
+    if (!tx.sx_hold--) {                                 /* a new whistle, or none */
+        tx.sx_pt = tx_rnd(62, 96) * 64;
+        tx.sx_wat = tx_rand() % 3u ? tx_rnd(3000, 12000) : 0;
+        tx.sx_hold = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(800), (int32_t)TX_BLK_MS(5000 - motion * 30));
+        tx.sx_fadet = tx_rnd(9000, 32767);              /* the band fades in and out */
+        if (!tx.sx_swn && (tx_rand() % 100u) < (uint32_t)(10 + motion / 2)) {   /* the dial turned: a sweep */
+            tx.sx_swn = tx.sx_sweep = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(250), (int32_t)TX_BLK_MS(1100));
+        }
+        if (!tx.sx_frag && (tx_rand() % 100u) < (uint32_t)(15 + motion / 4))   /* a station, almost */
+            tx.sx_frag = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(500), (int32_t)TX_BLK_MS(2200));
+    }
+    if (tx.sx_swn) {                                     /* sweeping: the whistle races, the noise swells */
+        uint32_t k = tx.sx_sweep - tx.sx_swn--;
+        tx.sx_pt = 60 * 64 + (int32_t)(k * 40u * 64u / tx.sx_sweep);
+        tx.sx_wat = 14000;
+    }
+    if (tx.sx_frag)
+        tx.sx_frag--;
+    if ((tx_rand() & 31u) == 0u)                         /* the syllables of a voice that is not there */
+        tx.sx_sylt = tx.sx_frag ? tx_rnd(0, 32767) : 0;
+    tx.sx_syl += (tx.sx_sylt - tx.sx_syl) >> 2;
+    if (!tx.sx_p)
+        tx.sx_p = tx.sx_pt;
+    tx.sx_p += (tx.sx_pt - tx.sx_p) >> (tx.sx_swn ? 1 : 5);
+    tx.sx_wa += (tx.sx_wat - tx.sx_wa) >> 6;
+    tx.sx_fade += (tx.sx_fadet - tx.sx_fade) >> 7;
+    inc = ab_pitch_inc(tx.sx_p);
+    if (motion && (tx_rand() & 0xFFFFu) < (uint32_t)motion / 3u)   /* a crash */
+        tx.sx_crash = 32767;
+    for (i = 0; i < n; i++) {
+        uint32_t c, r = tx_rand();
+        int32_t wh = (tx_sin(tx.sx_ph) * tx.sx_wa) >> 15, v, hp;
+        tx.sx_ph += inc;
+        {                                                /* the voice: noise in a wandering band, chopped */
+            int32_t w = (int32_t)(int16_t)(r >> 16);
+            hp = w - tx.sx_bl - (tx.sx_bb >> 1);
+            tx.sx_bb = ab_clamp(tx.sx_bb + ((sk * hp) >> 14), -65535, 65535);
+            tx.sx_bl = ab_clamp(tx.sx_bl + ((sk * tx.sx_bb) >> 14), -65535, 65535);
+            v = (tx.sx_bb * tx.sx_syl) >> 15;
+        }
+        tx.sx_crash -= tx.sx_crash >> 9;
+        for (c = 0; c < 2u; c++) {
+            int32_t w = (int32_t)(int16_t)(c ? r : r >> 8), x, y;
+            tx.sx_lp[c] += ((w - tx.sx_lp[c]) * bk) >> 14;   /* the hiss: band-limited, without the lows */
+            tx.sx_hp[c] += ((tx.sx_lp[c] - tx.sx_hp[c]) * hk) >> 14;
+            x = ((tx.sx_lp[c] - tx.sx_hp[c]) * (tx.sx_fade + (tx.sx_swn ? 12000 : 0))) >> 15;
+            x += wh + v + ((w * (tx.sx_crash >> 1)) >> 14);
+            y = ab_softclip(x);
+            tx.lp[c][0] += ((y - tx.lp[c][0]) * ok) >> 14;
+            y = (tx.lp[c][0] * TX_G(i)) >> 15;
+            (c ? br : bl)[i] += y;
+        }
+    }
+}
+
 /* TEXTURE into bl / br */
 static __attribute__((noinline)) void tx_render(int32_t *bl, int32_t *br, uint32_t n)
 {
@@ -198,7 +419,15 @@ static __attribute__((noinline)) void tx_render(int32_t *bl, int32_t *br, uint32
                 (ch ? br : bl)[i] += (y * 3) >> 3;
             }
         }
-    } else {                                             /* SHRED */
+    } else if (type == TX_HOWL)
+        tx_howl(bl, br, n, motion, ok, g0, g1);
+    else if (type == TX_HUM)
+        tx_hum(bl, br, n, motion, tone, ok, g0, g1);
+    else if (type == TX_CABLE)
+        tx_cable(bl, br, n, motion, tone, ok, g0, g1);
+    else if (type == TX_STATIC)
+        tx_static(bl, br, n, motion, tone, ok, g0, g1);
+    else {                                               /* SHRED */
         for (i = 0; i < n; i++) {
             int32_t w = (int32_t)tx_rand() >> 16, x, e, y;
             uint32_t left;

@@ -446,6 +446,63 @@ static void sc_wall(const rect_t *r, uint32_t t, int32_t lvl, uint16_t c1, uint1
 static void art_texture(const rect_t *r, uint32_t t, int32_t lvl)
 {
     int32_t k, on = ab.p[P_TXLVL] > 0;
+    if (ab.p[P_TXTYPE] == TX_HOWL) {                     /* one piercing line, as thick as it is loud */
+        int32_t a = on ? tx.hw_a : 12000, p = on && tx.hw_p ? tx.hw_p / 64 : 88, y, j, th = 1 + a / 6000;
+        y = r->y + r->h - 10 - (vclamp(p, 60, 108) - 60) * (r->h - 20) / 48;
+        for (j = 0; j < r->w; j += 4) {
+            int32_t dy = (sn(j * 23 + (int32_t)(t / 2u)) * th) >> 15;
+            vglow(r->x + j, y + dy, r->x + j + 4, y - dy, C_WHT, 6u + (uint32_t)(a >> 12));
+            vline(r->x + j, y + dy + th, r->x + j + 4, y - dy + th, C_MAG, 10);
+        }
+        for (k = 0; k < 3; k++)                            /* rings from the speaker */
+            gfx_ellipse(r->x + r->w / 2, y, 8 + (int32_t)((t / 6u + (uint32_t)k * 20u) % 60u), 4 + (int32_t)((t / 12u + (uint32_t)k * 10u) % 30u),
+                        32, 0, C_CYN, VA(5));
+        return;
+    }
+    if (ab.p[P_TXTYPE] == TX_HUM) {                      /* the hum's own wave, spiky with TONE; shaking when touched */
+        int32_t cy = r->y + r->h / 2, amp = r->h / 4, px = 0, py = cy, x, sh = on && tx.hm_touch ? 6 : 0;
+        for (x = 0; x <= r->w; x += 2) {
+            int32_t ph = x * 1024 * 3 / r->w, s1 = sn(ph), q = (s1 * s1) >> 15, y;
+            q = (q * q) >> 15;
+            q = (q * q) >> 15;
+            y = cy - ((((s1 * (100 - ab.p[P_TXTONE])) / 100) + ((q - 8900) * ab.p[P_TXTONE] / 50)) * amp >> 15);
+            if (sh)
+                y += (int32_t)(vh((uint32_t)x + t) % (uint32_t)(2 * sh + 1)) - sh;
+            if (x)
+                vglow(r->x + px, py, r->x + x, y, C_MAG, 14);
+            px = x;
+            py = y;
+        }
+        vline(r->x + 4, cy, r->x + r->w - 4, cy, C_CYND, 8);
+        return;
+    }
+    if (ab.p[P_TXTYPE] == TX_CABLE) {                    /* a wire; it breaks and sparks when the cable acts up */
+        int32_t cy = r->y + r->h / 2, x, bad = on && tx.cb_left, gap = r->x + r->w / 2 + (int32_t)(vh(t / 300u) % 30u) - 15;
+        for (x = r->x + 4; x < r->x + r->w - 4; x += 4) {
+            int32_t dy = (sn((x - r->x) * 6) * 6) >> 15;
+            if (bad && x > gap - 8 && x < gap + 8)
+                continue;
+            vglow(x, cy + dy, x + 4, cy + ((sn((x + 4 - r->x) * 6) * 6) >> 15), C_CYN, 13);
+        }
+        for (k = 0; k < (bad ? 14 : 2); k++) {             /* sparks */
+            uint32_t h = vh((uint32_t)k * 31u + t / 30u);
+            int32_t a = (int32_t)(h & 1023u), l = 4 + (int32_t)((h >> 10) % 14u);
+            vline(gap, cy, gap + ((cs(a) * l) >> 15), cy - ((sn(a) * l) >> 15), (h >> 30) ? C_WHT : C_MAG, 14);
+        }
+        return;
+    }
+    if (ab.p[P_TXTYPE] == TX_STATIC) {                   /* snow, and the dial's needle where the whistle is */
+        int32_t x;
+        for (k = 0; k < 160 + (on ? lvl : 0); k++) {
+            uint32_t h = vh((uint32_t)k * 2654435761u + t / 25u);
+            vpix(r->x + (int32_t)(h % (uint32_t)r->w), r->y + (int32_t)((h >> 9) % (uint32_t)r->h), (h >> 29) ? C_WHT : C_CYN, 6 + (h >> 28));
+        }
+        for (x = r->x + 6; x < r->x + r->w - 6; x += 6)    /* the dial */
+            vline(x, r->y + r->h - 14, x, r->y + r->h - ((x / 6) % 5 ? 10 : 6), C_CYND, 12);
+        x = r->x + 6 + (vclamp(on && tx.sx_p ? tx.sx_p / 64 : 78, 60, 100) - 60) * (r->w - 12) / 40;
+        vglow(x, r->y + 8, x, r->y + r->h - 6, C_MAG, 15);
+        return;
+    }
     if (ab.p[P_TXTYPE] == TX_SHRED) {
         sc_wall(r, t, on ? lvl : 0, C_MAG, C_CYN);
         for (k = 0; k < 4; k++) {                          /* the cuts */

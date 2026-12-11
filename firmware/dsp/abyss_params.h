@@ -45,7 +45,7 @@ enum { D_PITCH, D_OSC2, D_CUTOFF, D_RES, D_LEVEL, D_FM, D_NOISE, D_DRIVE, D_DTIM
 enum { F_LP, F_BP, F_HP, F_COUNT };                             /* filter types */
 enum { X_SOFT, X_HARD, X_FOLD, X_FUZZ, X_CRUSH, X_DECIM, X_COUNT };   /* distortion types */
 enum { DM_SERIES, DM_PARALLEL, DM_COUNT };
-enum { TX_FEEDBACK, TX_SHRED, TX_COUNT };                       /* TEXTURE types */                      /* the delays: one into the other (APTBS), or side by side */
+enum { TX_FEEDBACK, TX_SHRED, TX_HOWL, TX_HUM, TX_CABLE, TX_STATIC, TX_COUNT };                       /* TEXTURE types */                      /* the delays: one into the other (APTBS), or side by side */
 
 enum {                       /* how a value reads on the screen */
     FMT_PCT,                 /* 0..100 -> "68%" */
@@ -198,8 +198,8 @@ static const char *const AB_FTYPE_BRIEF[F_COUNT] = {"LP", "BP", "HP"};
 static const char *const AB_DTYPE_NAME[X_COUNT] = {"SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "DECIMATE"};
 static const char *const AB_DTYPE_BRIEF[X_COUNT] = {"SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "DECIM"};
 static const char *const AB_DMODE_NAME[DM_COUNT] = {"SERIES", "PARALLEL"};
-static const char *const AB_TX_NAME[TX_COUNT] = {"FEEDBACK", "SHRED"};
-static const char *const AB_TX_BRIEF[TX_COUNT] = {"FDBK", "SHRED"};
+static const char *const AB_TX_NAME[TX_COUNT] = {"FEEDBACK", "SHRED", "HOWL", "HUM", "CABLE", "STATIC"};
+static const char *const AB_TX_BRIEF[TX_COUNT] = {"FDBK", "SHRED", "HOWL", "HUM", "CABLE", "STATIC"};
 
 /* settings, not sound: a preset load leaves them as they are */
 static int ab_is_setting(uint32_t i) { return i == P_MIDICH || i == P_BEND || i == P_CLOCK || i == P_CCOUT; }
