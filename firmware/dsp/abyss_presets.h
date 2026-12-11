@@ -145,6 +145,56 @@ static const ab_preset_t AB_FACTORY[] = {
     {"INIT", {   /* a blank start: three oscillators on C, four voices, filter open, no noise, LFO, drive or FX */
         {P_OSC2, 0}, {P_OSC3, 0}, {P_DETUNE, 0}, {P_CUTOFF, 127}, {P_RES, 0}, {P_ATK, 0}, {P_SUS, 100}, {P_REL, 30},
         {P_VOICES, 4}, END}},
+    /* v1.3: TEXTURE, LOOP, MASTER TAPE */
+    {"AMP FEEDBACK", {   /* a guitar left leaning on its amp */
+        {P_OSC1, -12}, {P_WAVE1, W_SAW}, {P_OSC2, 7}, {P_WAVE2, W_SAW}, {P_OSC3, 0}, {P_LVL1, 45}, {P_LVL2, 35},
+        {P_LVL3, 30}, {P_DETUNE, 12}, {P_CUTOFF, 92}, {P_RES, 25}, {P_ATK, 20}, {P_SUS, 100}, {P_REL, 95},
+        {P_TXTYPE, TX_FEEDBACK}, {P_TXMOT, 55}, {P_TXTONE, 65}, {P_TXLVL, 85},
+        {P_DTYPE, X_FUZZ}, {P_DRIVE, 55}, {P_DTONE, 70}, {P_WET, 20}, {P_T1, 80}, {P_FB1, 45},
+        {P_RSIZE, 70}, {P_RTONE, 50}, {P_RMIX, 75}, {P_TSAT, 40}, {P_TWOB, 15}, END}},
+    {"NO INPUT", {       /* the output patched back into the input, the filter swept */
+        {P_OSCLVL, 15}, {P_WAVE1, W_SINE}, {P_FTYPE, F_BP}, {P_CUTOFF, 76}, {P_RES, 70}, {P_ATK, 0}, {P_SUS, 100},
+        {P_LOOP, 85}, {P_L1RATE, 18}, {P_L1DEPTH, 45}, {P_L1WAVE, LW_TRI}, {P_L1DEST, D_CUTOFF},
+        {P_RRATE, 40}, {P_RDEPTH, 30}, {P_RSMOOTH, 70}, {P_RDEST, D_RES},
+        {P_DTYPE, X_HARD}, {P_DRIVE, 45}, {P_WET, 30}, {P_T1, 50}, {P_FB1, 60}, {P_T2, 72}, {P_FB2, 50},
+        {P_RSIZE, 55}, {P_RMIX, 75}, {P_TWOB, 30}, {P_TSAT, 30}, END}},
+    {"DEAD RADIO", {     /* a dark sine under a dial that never finds a station */
+        {P_OSC1, -24}, {P_WAVE1, W_SINE}, {P_LVL1, 85}, {P_LVL2, 0}, {P_LVL3, 35}, {P_WAVE3, W_TRI}, {P_CUTOFF, 70},
+        {P_ATK, 80}, {P_SUS, 100}, {P_REL, 110},
+        {P_TXTYPE, TX_STATIC}, {P_TXMOT, 50}, {P_TXTONE, 55}, {P_TXLVL, 100},
+        {P_RSIZE, 85}, {P_RTONE, 40}, {P_RMOD, 50}, {P_RMIX, 85}, {P_TWOB, 45}, {P_TTONE, 60}, {P_TDMG, 55}, END}},
+    {"GROUND LOOP", {    /* the mains in the amp, a jack that will not sit */
+        {P_OSCLVL, 40}, {P_OSC1, -12}, {P_WAVE1, W_SQR}, {P_LVL2, 0}, {P_LVL3, 0}, {P_CUTOFF, 80}, {P_RES, 40},
+        {P_ATK, 0}, {P_SUS, 100},
+        {P_TXTYPE, TX_HUM}, {P_TXMOT, 55}, {P_TXTONE, 75}, {P_TXLVL, 90},
+        {P_DTYPE, X_FUZZ}, {P_DRIVE, 50}, {P_WET, 25}, {P_T1, 45}, {P_FB1, 55},
+        {P_RSIZE, 40}, {P_RMIX, 75}, {P_TSAT, 50}, END}},
+    {"DYING CABLE", {    /* a drone through a lead about to give up */
+        {P_OSC1, -12}, {P_WAVE1, W_SAW}, {P_OSC2, 12}, {P_WAVE2, W_SQR}, {P_DETUNE, 20}, {P_SUB, 50}, {P_CUTOFF, 95},
+        {P_RES, 35}, {P_ATK, 0}, {P_SUS, 100},
+        {P_TXTYPE, TX_CABLE}, {P_TXMOT, 60}, {P_TXTONE, 40}, {P_TXLVL, 80},
+        {P_DTYPE, X_SOFT}, {P_DRIVE, 40}, {P_RSIZE, 60}, {P_RMIX, 75}, {P_TWOB, 20}, {P_TTONE, 30}, END}},
+    {"STEEL SCRAPE", {   /* a contact mic on a sheet of steel, in a big room */
+        {P_OSCLVL, 50}, {P_OSC1, -24}, {P_WAVE1, W_TRI}, {P_LVL2, 0}, {P_LVL3, 0}, {P_NOISE, 20}, {P_NTYPE, N_BROWN},
+        {P_CUTOFF, 75}, {P_ATK, 60}, {P_SUS, 100}, {P_REL, 100},
+        {P_TXTYPE, TX_SCRAPE}, {P_TXMOT, 50}, {P_TXTONE, 50}, {P_TXLVL, 100}, {P_DTYPE, X_SOFT}, {P_DRIVE, 45},
+        {P_RSIZE, 88}, {P_RTONE, 55}, {P_RMOD, 40}, {P_RMIX, 80}, {P_RSHIM, 15}, {P_TSAT, 30}, END}},
+    {"POWER DRILL", {    /* the motor bogging down, crushed; play the keys to set its speed */
+        {P_OSCLVL, 0}, {P_TXTYPE, TX_MOTOR}, {P_TXMOT, 60}, {P_TXTONE, 70}, {P_TXLVL, 95},
+        {P_DTYPE, X_CRUSH}, {P_DRIVE, 40}, {P_DMIX, 60}, {P_WET, 20}, {P_T1, 35}, {P_FB1, 50},
+        {P_RSIZE, 35}, {P_RMIX, 75}, {P_TDMG, 30}, END}},
+    {"SHRED WALL", {     /* a wall torn to pieces and taped back together */
+        {P_OSC1, -12}, {P_WAVE1, W_SQR}, {P_LVL1, 40}, {P_LVL2, 0}, {P_LVL3, 0}, {P_NOISE, 50}, {P_NTYPE, N_WHITE},
+        {P_CUTOFF, 110}, {P_ATK, 0}, {P_SUS, 100},
+        {P_TXTYPE, TX_SHRED}, {P_TXMOT, 70}, {P_TXTONE, 70}, {P_TXLVL, 100},
+        {P_DTYPE, X_FUZZ}, {P_DRIVE, 80}, {P_DTONE, 85},
+        {P_RSIZE, 30}, {P_RMIX, 75}, {P_TSAT, 80}, {P_TTONE, 30}, END}},
+    {"HOWLROUND", {      /* a mic in front of the speaker, the room answering */
+        {P_OSCLVL, 55}, {P_OSC1, -24}, {P_WAVE1, W_SINE}, {P_LVL2, 0}, {P_LVL3, 0}, {P_CUTOFF, 100}, {P_RES, 50},
+        {P_ATK, 40}, {P_SUS, 100},
+        {P_TXTYPE, TX_HOWL}, {P_TXMOT, 45}, {P_TXTONE, 60}, {P_TXLVL, 100}, {P_LOOP, 45},
+        {P_WET, 35}, {P_T1, 60}, {P_FB1, 70}, {P_T2, 85}, {P_FB2, 60}, {P_DMODE, DM_PARALLEL},
+        {P_RSIZE, 80}, {P_RMIX, 80}, {P_TWOB, 25}, END}},
 };
 #define AB_NFACTORY ((uint32_t)(sizeof AB_FACTORY / sizeof AB_FACTORY[0]))
 

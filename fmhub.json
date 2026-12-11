@@ -1,5 +1,5 @@
 {
-  "what": "An experimental noise synth inspired by the APTBS x Death By Audio Synthesizer: three cross-modulating oscillators (FM, ring, sync, chaos), six noise types, a resonant filter, six drives, two PT2399-style feedback delays. Up to 4 voices, MIDI clock sync, TRS and USB MIDI, 21 sounds, 10 user slots.",
+  "what": "An experimental noise synth inspired by the APTBS x Death By Audio Synthesizer: cross-modulating oscillators, six noise types, eight textures (amp feedback, howl, hum, bad cable, radio static, scrape, motor, shred), a no-input LOOP, drives, PT2399-style delays, reverb, master tape. 30 sounds.",
   "author": "Tentacle",
   "kinds": [
     "synth"

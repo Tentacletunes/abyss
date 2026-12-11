@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3
+- TEXTURE (page after NOISE): a second, stereo noise source with eight types: FEEDBACK (a guitar amp howling,
+  tuned against a live feedback recording; follows the note held), SHRED, HOWL, HUM, CABLE (also cuts the whole
+  sound out), STATIC, SCRAPE, MOTOR (follows the note held). MOTION, TONE, LEVEL; each type has its own picture.
+- LOOP: the output fed back into its own input, through its own filter (CUTOFF and RESONANCE pick the howl), the
+  effects and the tape again; a limiter keeps a runaway bounded.
+- MASTER TAPE (FX, after FX CHAIN), at the very end of everything: SATURATE, WOBBLE, WEAR, DAMAGE.
+- MIX page: OSC, NOISE, TEXTURE, LOOP as four faders.
+- Nine presets (22-30): AMP FEEDBACK, NO INPUT, DEAD RADIO, GROUND LOOP, DYING CABLE, STEEL SCRAPE, POWER DRILL,
+  SHRED WALL, HOWLROUND. The 21 older presets sound exactly as before. Program change numbers of user sounds move up
+  by nine (30+).
+- MIDI CC 35-44 for the new parameters.
+
 ## 1.2
 - New preset 21 INIT: a blank start to build your own sound (three oscillators on the note played, 4 voices,
   filter open; no noise, LFOs, drive, delays or reverb), with a clean scope scene. Program change numbers of user

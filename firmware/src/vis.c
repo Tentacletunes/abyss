@@ -503,6 +503,39 @@ static void art_texture(const rect_t *r, uint32_t t, int32_t lvl)
         vglow(x, r->y + 8, x, r->y + r->h - 6, C_MAG, 15);
         return;
     }
+    if (ab.p[P_TXTYPE] == TX_SCRAPE) {                   /* a steel plate; the stroke a streak of sparks across it */
+        int32_t pr = on ? tx.sc_pr : 0, x0 = r->x + 8, y0 = r->y + r->h / 2, j;
+        for (j = 0; j < 7; j++)                            /* the plate's grain */
+            vline(r->x + 4, r->y + 14 + j * (r->h - 28) / 6, r->x + r->w - 4, r->y + 10 + j * (r->h - 28) / 6, C_CYND, 9);
+        if (pr > 2000) {
+            int32_t len = (int32_t)((tx.sc_len - tx.sc_stroke) * (uint32_t)(r->w - 16) / (tx.sc_len + 1u));
+            vglow(x0, y0, x0 + len, y0 - len / 5, tx.sc_sq ? C_WHT : C_MAG, 15);
+            for (k = 0; k < pr / 2500; k++) {
+                uint32_t h = vh((uint32_t)k * 53u + t / 20u);
+                int32_t a = 300 + (int32_t)(h % 420u), l = 6 + (int32_t)((h >> 10) % 22u), sx = x0 + len, sy = y0 - len / 5;
+                vline(sx, sy, sx + ((cs(a) * l) >> 15), sy - ((sn(a) * l) >> 15), (h >> 30) ? C_WHT : C_MAG, 13);
+            }
+        }
+        return;
+    }
+    if (ab.p[P_TXTYPE] == TX_MOTOR) {                    /* a grinding disc, turning as fast as the motor */
+        int32_t cx = r->x + r->w / 2, cy = r->y + r->h * 45 / 100, rad = r->w * 38 / 100, j;
+        int32_t sp = on ? tx.mo_amp >> 10 : 2, a0 = (int32_t)(t * (uint32_t)sp / 8u);
+        gfx_ellipse(cx, cy, rad, rad, 48, 0, C_CYN, VA(13));
+        gfx_ellipse(cx, cy, rad / 5, rad / 5, 16, 0, C_MAG, VA(14));
+        for (j = 0; j < 6; j++) {
+            int32_t a = a0 + j * 171;
+            vline(cx + ((cs(a) * rad / 5) >> 15), cy - ((sn(a) * rad / 5) >> 15), cx + ((cs(a) * (rad - 2)) >> 15),
+                  cy - ((sn(a) * (rad - 2)) >> 15), j & 1 ? C_MAG : C_CYN, 11);
+        }
+        if (on && tx.mo_load > 6000)                       /* grinding: sparks off the bottom */
+            for (k = 0; k < tx.mo_load / 2500; k++) {
+                uint32_t h = vh((uint32_t)k * 71u + t / 25u);
+                int32_t a = 560 + (int32_t)(h % 300u), l = 8 + (int32_t)((h >> 10) % 30u);
+                vline(cx, cy + rad, cx + ((cs(a) * l) >> 15), cy + rad - ((sn(a) * l) >> 15), (h >> 30) ? C_WHT : C_MAG, 14);
+            }
+        return;
+    }
     if (ab.p[P_TXTYPE] == TX_SHRED) {
         sc_wall(r, t, on ? lvl : 0, C_MAG, C_CYN);
         for (k = 0; k < 4; k++) {                          /* the cuts */
@@ -779,8 +812,8 @@ static void sc_init(const rect_t *r, uint32_t t, int32_t lvl, uint16_t c1, uint1
 }
 
 enum { K_MOUNT, K_GEAR, K_GLITCH, K_VORTEX, K_HORIZON, K_RAIN, K_BURST, K_BARS, K_RINGS, K_ATTR, K_AURORA, K_TUNNEL,
-       K_SHARDS, K_BELLS, K_WALL, K_INIT };
-static const struct { uint8_t kind; uint16_t c1, c2; } SCENE[21] = {
+       K_SHARDS, K_BELLS, K_WALL, K_INIT, K_TEX };
+static const struct { uint8_t kind; uint16_t c1, c2; } SCENE[30] = {
     {K_MOUNT, RGB(0xF2, 0xF0, 0xF8), RGB(0xFF, 0x2B, 0xD6)},    /* INDUSTRIAL DRONE */
     {K_GEAR, RGB(0x22, 0xE8, 0xF2), RGB(0xFF, 0x2B, 0xD6)},     /* METALLIC MACHINE */
     {K_GLITCH, RGB(0xFF, 0x2B, 0xD6), RGB(0xF2, 0xF0, 0xF8)},   /* BROKEN OSC */
@@ -802,10 +835,19 @@ static const struct { uint8_t kind; uint16_t c1, c2; } SCENE[21] = {
     {K_VORTEX, RGB(0x22, 0xE8, 0xF2), RGB(0xF2, 0xF0, 0xF8)},   /* FEEDBACK WHISTLE */
     {K_WALL, RGB(0xFF, 0x2B, 0xD6), RGB(0x22, 0xE8, 0xF2)},     /* HARSH WALL */
     {K_INIT, RGB(0x22, 0xE8, 0xF2), RGB(0xFF, 0x2B, 0xD6)},     /* INIT */
+    {K_TEX, 0, 0},                                              /* AMP FEEDBACK: the texture's own picture */
+    {K_VORTEX, RGB(0xFF, 0x2B, 0xD6), RGB(0xF2, 0xF0, 0xF8)},   /* NO INPUT */
+    {K_TEX, 0, 0},                                              /* DEAD RADIO */
+    {K_TEX, 0, 0},                                              /* GROUND LOOP */
+    {K_TEX, 0, 0},                                              /* DYING CABLE */
+    {K_TEX, 0, 0},                                              /* STEEL SCRAPE */
+    {K_TEX, 0, 0},                                              /* POWER DRILL */
+    {K_TEX, 0, 0},                                              /* SHRED WALL */
+    {K_TEX, 0, 0},                                              /* HOWLROUND */
 };
 static void scene_draw(uint32_t entry, const rect_t *r, uint32_t t, int32_t lvl)
 {
-    uint32_t i = entry < 100u ? entry % 21u : (entry * 7u + 3u) % 21u;   /* (a user sound: one of the scenes) */
+    uint32_t i = entry < 100u ? entry % 30u : (entry * 7u + 3u) % 21u;   /* (a user sound: one of the scenes) */
     uint16_t c1 = SCENE[i].c1, c2 = SCENE[i].c2;
     switch (SCENE[i].kind) {
     case K_MOUNT: art_mount(r, t, lvl, W_SAW); break;
@@ -823,6 +865,7 @@ static void scene_draw(uint32_t entry, const rect_t *r, uint32_t t, int32_t lvl)
     case K_SHARDS: sc_shards(r, t, lvl, c1, c2); break;
     case K_WALL: sc_wall(r, t, lvl, c1, c2); break;
     case K_INIT: sc_init(r, t, lvl, c1, c2); break;
+    case K_TEX: art_texture(r, t, lvl); break;
     default: art_rings(r, t, lvl, 40, 60, c1, c2); break;
     }
 }

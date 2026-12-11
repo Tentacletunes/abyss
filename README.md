@@ -19,11 +19,11 @@
 
 ## About
 
-**Version 1.2** — a blank INIT preset to start your own sound; new neon screens (a live picture on every page, a living scene for every preset), a big REVERB with FREEZE and SHIMMER, the effects in any order, every parameter on its own MIDI CC with CC OUT; up to four voices with spread and glide, MIDI clock sync for the LFOs and delays, TRS and USB
+**Version 1.3** — TEXTURE, a second noise source with eight types (FEEDBACK, SHRED, HOWL, HUM, CABLE, STATIC, SCRAPE, MOTOR); LOOP, the output fed back into its own input like a no-input mixer; MASTER TAPE at the very end (saturate, wobble, wear, damage); a MIX page; nine new presets. Since 1.2: a blank INIT preset; new neon screens (a live picture on every page, a living scene for every preset), a big REVERB with FREEZE and SHIMMER, the effects in any order, every parameter on its own MIDI CC with CC OUT; up to four voices with spread and glide, MIDI clock sync for the LFOs and delays, TRS and USB
 MIDI (CCs, pitch bend, program change, sustain, velocity), stereo WIDTH, the envelope as a modulator, the last sound
 remembered over a power-off; three oscillators with FM, cross mod, ring mod, hard sync and CHAOS; six noise types;
 filter (LP/BP/HP), envelope, two LFOs and a random sample-and-hold; six drive types; two PT2399-style feedback
-delays. 21 factory sounds and 10 user slots.
+delays. 30 factory sounds and 10 user slots.
 
 ## Controls
 
@@ -35,14 +35,14 @@ Turning a value shows it big over the picture for a moment. The left knobs do th
 | K1–K4 | the page's four parameters (turning one shows it big) |
 | SELECT | turn through the pages |
 | ALGORITHM | filter cutoff, on every page |
-| PRESETS | turn through the sounds: 21 factory presets, then your saved ones (each loads as you land on it, with its own living scene) |
+| PRESETS | turn through the sounds: 30 factory presets, then your saved ones (each loads as you land on it, with its own living scene) |
 | MASTER | output level |
-| HOME | next page, round all nineteen |
+| HOME | next page, round all twenty-two |
 | EDIT | FILTER → MIDI (the settings page, outside the round) |
 | ENV | ENVELOPE |
 | LFO | LFO 1 → LFO 2 → RANDOM → ENV MOD |
 | SAVE | PRESETS page (SAVE breathes): K1 picks USER 1–10, press SAVE again to store the current sound |
-| FX | DRIVE → DELAY 1 → DELAY 2 → DELAYS → REVERB → FX CHAIN |
+| FX | DRIVE → DELAY 1 → DELAY 2 → DELAYS → REVERB → FX CHAIN → TAPE |
 | GLO | performance mode: the value last turned stays big over its picture |
 | PLAY | DRONE on/off (lit while on) |
 | REC | TAP: held, plays the current note |
@@ -59,22 +59,48 @@ to erase, any other button keeps everything) · **REC** the boot log.
 | 2 | OSC 2 | TUNE | WAVE | LEVEL | DETUNE 2/3 |
 | 3 | OSC 3 | TUNE | WAVE | LEVEL | PULSE WIDTH |
 | 4 | NOISE | LEVEL | TYPE | CHAOS | – |
-| 5 | CROSS | FM 2 > 1 | X-MOD 1 <> 3 | RING 1 x 2 | SYNC |
-| 6 | FILTER | CUTOFF | RESONANCE | ENV AMOUNT | TYPE (LP/BP/HP) |
-| 7 | ENVELOPE | ATTACK | DECAY | SUSTAIN | RELEASE |
-| 8 | DRIVE | TYPE | DRIVE | TONE | MIX |
-| 9 | DELAY 1 | TIME | FEEDBACK | WOBBLE | PAN |
-| 10 | DELAY 2 | TIME | FEEDBACK | WOBBLE | PAN |
-| 11 | DELAYS | WET/DRY | X-FEEDBACK | TONE | ROUTING |
-| 12 | REVERB | SIZE (0.8 s … 60 s, FREEZE) | TONE | MOD | MIX |
-| 13 | FX CHAIN | ORDER (any of 6) | SHIMMER | – | – |
-| 14 | LFO 1 | RATE | DEPTH | WAVE | TARGET |
-| 15 | LFO 2 | RATE | DEPTH | WAVE | TARGET |
-| 16 | RANDOM | RATE | DEPTH | SMOOTH | TARGET |
-| 17 | ENV MOD | TARGET | AMOUNT (±) | VELOCITY | – |
-| 18 | VOICE | VOICES (MONO, 2–4) | SPREAD | GLIDE | – |
-| 19 | OUTPUT | STEREO WIDTH | – | – | – |
+| 5 | TEXTURE | TYPE (8) | MOTION | TONE | LEVEL |
+| 6 | CROSS | FM 2 > 1 | X-MOD 1 <> 3 | RING 1 x 2 | SYNC |
+| 7 | FILTER | CUTOFF | RESONANCE | ENV AMOUNT | TYPE (LP/BP/HP) |
+| 8 | ENVELOPE | ATTACK | DECAY | SUSTAIN | RELEASE |
+| 9 | DRIVE | TYPE | DRIVE | TONE | MIX |
+| 10 | DELAY 1 | TIME | FEEDBACK | WOBBLE | PAN |
+| 11 | DELAY 2 | TIME | FEEDBACK | WOBBLE | PAN |
+| 12 | DELAYS | WET/DRY | X-FEEDBACK | TONE | ROUTING |
+| 13 | REVERB | SIZE (0.8 s … 60 s, FREEZE) | TONE | MOD | MIX |
+| 14 | FX CHAIN | ORDER (any of 6) | SHIMMER | – | – |
+| 15 | TAPE | SATURATE | WOBBLE | WEAR | DAMAGE |
+| 16 | LFO 1 | RATE | DEPTH | WAVE | TARGET |
+| 17 | LFO 2 | RATE | DEPTH | WAVE | TARGET |
+| 18 | RANDOM | RATE | DEPTH | SMOOTH | TARGET |
+| 19 | ENV MOD | TARGET | AMOUNT (±) | VELOCITY | – |
+| 20 | VOICE | VOICES (MONO, 2–4) | SPREAD | GLIDE | – |
+| 21 | MIX | OSC | NOISE | TEXTURE | LOOP |
+| 22 | OUTPUT | STEREO WIDTH | – | – | – |
 | EDIT ×2 | MIDI | MIDI CH | BEND | CLOCK (sync on/off) | CC OUT |
+
+TEXTURE: a second sound beside the oscillators, stereo, running without a key (FEEDBACK and MOTOR follow the
+note while one is held). MOTION: how restless it is; TONE: dark … bright.
+
+| Type | What it is |
+|---|---|
+| FEEDBACK | a guitar amp howling: a distorted bed, two or three feedback tones that bloom, hold, jump to another harmonic and now and then swoop |
+| SHRED | a harsh wall cut into random slices: white, rumble, crushed, buzz, scream, gaps |
+| HOWL | a mic too near its speaker: one piercing tone that swells till it clips, jumps, beats, breaks off |
+| HUM | a 50 Hz ground fault (TONE: round hum … spiky buzz); a loose jack touched now and then (MOTION) |
+| CABLE | a bad lead: crackle, pops, a scratchy pot, and the whole sound cutting out (LEVEL: how deep) |
+| STATIC | a radio between stations: fading hiss, whistles, tuning sweeps, almost-voices, crashes |
+| SCRAPE | metal on metal: stick-slip strokes ringing a steel plate, sometimes a screech |
+| MOTOR | a drill or grinder: whine, brushes, gear, rattle; bogs down and grinds, spins down and up |
+
+LOOP (MIX page): the output, after the tape, fed back into the input through its own copy of the filter, like an
+output patched into its own input. CUTOFF and RESONANCE choose where it howls; from about 60 it sustains on its
+own, with no key held; a limiter in the loop keeps it loud but bounded. MIX: OSC is all three oscillators and the
+sub (not the noise), NOISE the noise, TEXTURE the texture, LOOP the loop.
+
+TAPE (FX, after FX CHAIN): always the very last thing, so the reverb tails and the loop go through it too.
+SATURATE: tape compression; WOBBLE: wow and flutter; WEAR: an old tape losing its highs; DAMAGE: hiss, crinkle and
+dropouts. Each at 0 is a straight wire. TEXTURE, LOOP and TAPE are saved with the sound.
 
 REVERB (from NYMA): a big modulated space after the voice; SIZE all the way up FREEZEs it (what is in it rings on);
 SHIMMER feeds its tail back an octave up. FX CHAIN ORDER puts DRIVE, the DELAYS and the REVERB in any of the six
@@ -100,7 +126,7 @@ TRS MIDI IN (type A) and USB-MIDI, both at once. MIDI CH: OMNI or 1–16.
 |---|---|
 | Note on / off | plays (velocity per the VELOCITY setting) |
 | Pitch bend | ± BEND semitones (0–24, default 2) |
-| Program change 0–20 | factory preset 1–21; 21+ your saved sounds in list order |
+| Program change 0–29 | factory preset 1–30; 30+ your saved sounds in list order |
 | Clock, START | tempo for CLOCK sync; START restarts the LFOs |
 | CC 16–19 | the current page's K1–K4 |
 | CC 64 | sustain |
@@ -118,7 +144,7 @@ so a DAW can record the moves.
 | 28–31 | OSC 3 tune, wave, level, PW | 60–62 | voices, spread, width | 91 | delay wet/dry |
 | 70–74 | drive, resonance, release, attack, cutoff | 75–78 | noise level, type, chaos, mix | 102–105 | DELAY 1 time, feedback, wobble, pan |
 | 79–82 | FM, X-mod, ring, sync | 110–112 | X-feedback, delay tone, routing | 106–109 | DELAY 2 time, feedback, wobble, pan |
-| 113–118 | REVERB size, tone, mod, mix, shimmer, FX order | | | | |
+| 113–118 | REVERB size, tone, mod, mix, shimmer, FX order | 35–40 | MIX OSC; TEXTURE type, motion, tone, level; LOOP | 41–44 | TAPE saturate, wobble, wear, damage |
 
 ## Presets
 
@@ -126,7 +152,9 @@ Factory: 1 INDUSTRIAL DRONE · 2 METALLIC MACHINE · 3 BROKEN OSC · 4 FEEDBACK 
 6 DIGITAL COLLAPSE · 7 NOISE BURST · 8 RADIO INT · 9 SUBHARMONIC · 10 CHAOTIC MACHINE · 11 GHOST CHOIR (4 voices) ·
 12 ACID TUNNEL (glide) · 13 BROKEN CHORDS (3 voices) · 14 FM BELLS (4 voices) ·
 harsh noise: 15 STATIC WALL · 16 SHORTWAVE · 17 CIRCUIT BENT · 18 BUZZ GATE · 19 FEEDBACK WHISTLE · 20 HARSH WALL ·
-blank start: 21 INIT (three oscillators on the note, 4 voices, filter open, no noise, modulation or FX).
+blank start: 21 INIT (three oscillators on the note, 4 voices, filter open, no noise, modulation or FX) ·
+texture, loop and tape: 22 AMP FEEDBACK · 23 NO INPUT · 24 DEAD RADIO · 25 GROUND LOOP · 26 DYING CABLE ·
+27 STEEL SCRAPE · 28 POWER DRILL (keys set its speed) · 29 SHRED WALL · 30 HOWLROUND.
 Power-on brings back the sound last chosen (the preset as stored, not unsaved edits) and the MIDI CH / BEND / CLOCK /
 CC OUT settings (records appended to a sector at 0xF3000, written 3 s after a change). A sound changed since it loaded shows EDITED. User slots live in flash (two alternating
 4 KiB sectors at 0xF0000, so a power cut during a save loses only that save); a save silences the audio for

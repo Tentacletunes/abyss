@@ -12,6 +12,10 @@
  *                       loud the crackle and how deep the cuts; MOTION: how bad)
  *             STATIC    a radio between stations: hiss that fades, heterodyne whistles gliding, tuning sweeps,
  *                       garbled voices, crashes
+ *             SCRAPE    metal on metal, a contact mic on steel: stick-slip friction ringing a plate's modes, in
+ *                       strokes that swell and fade; now and then it locks into a screech (MOTION: how busy the hand)
+ *             MOTOR     a drill or grinder: the motor's whine and brushes, a gear, a loose rattle; it bogs down under
+ *                       load and grinds, lets go, spins down and up again. On a key: its speed follows the note
  *   LOOP      the output fed back into the input (the FM-1's out patched into its in): through its own copy of the
  *             filter (CUTOFF / RESONANCE pick where it howls), the drive, delays, reverb and tape again. A limiter in
  *             the loop keeps a runaway bounded; 0 = no loop.
@@ -81,6 +85,12 @@ static struct {
     /* STATIC */
     uint32_t sx_ph, sx_hold, sx_frag, sx_sweep, sx_swn;
     int32_t sx_p, sx_pt, sx_wa, sx_wat, sx_fade, sx_fadet, sx_syl, sx_sylt, sx_lp[2], sx_hp[2], sx_bl, sx_bb, sx_crash;
+    /* SCRAPE */
+    uint32_t sc_ph, sc_inc, sc_stroke, sc_gap, sc_sq, sc_sqph, sc_len;
+    int32_t sc_rate, sc_ratet, sc_pr, sc_f[4], sc_lp[4], sc_bp[4], sc_sqp, sc_sqa;
+    /* MOTOR */
+    uint32_t mo_ph, mo_ev, mo_state;
+    int32_t mo_p, mo_pt, mo_load, mo_loadt, mo_amp, mo_bl, mo_bb, mo_rat;
     int32_t g;                         /* the level, smoothed */
 } tx;
 
@@ -375,6 +385,125 @@ static void tx_static(int32_t *bl, int32_t *br, uint32_t n, int32_t motion, int3
     }
 }
 
+/* SCRAPE */
+static void tx_scrape(int32_t *bl, int32_t *br, uint32_t n, int32_t motion, int32_t tone, int32_t ok, int32_t g0, int32_t g1)
+{
+    static const int16_t MODE[4] = {100, 276, 540, 893};   /* a plate's modes, x / 100 of the lowest */
+    uint32_t i, k;
+    int32_t prt = 0;
+    if (tx.sc_stroke) {                                  /* a stroke: pressure swells, holds, fades */
+        uint32_t at = tx.sc_len - tx.sc_stroke--;
+        prt = at < tx.sc_len / 4u ? (int32_t)(at * 4u * 32767u / (tx.sc_len + 1u))
+            : tx.sc_stroke < tx.sc_len / 3u ? (int32_t)(tx.sc_stroke * 3u * 32767u / (tx.sc_len + 1u)) : 32767;
+        if (!tx.sc_stroke)
+            tx.sc_gap = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(60), (int32_t)TX_BLK_MS(1600 - motion * 15));
+    } else if (tx.sc_gap)
+        tx.sc_gap--;
+    else {                                               /* a new stroke, on a new spot of the metal */
+        int32_t base = tx_rnd(300, 1400) + tone * 8;     /* Hz */
+        tx.sc_len = tx.sc_stroke = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(250), (int32_t)TX_BLK_MS(2400 - motion * 18));
+        for (k = 0; k < 4u; k++) {
+            int32_t fc = base * MODE[k] / 100;
+            if (fc > 6000)
+                fc = 6000 - (int32_t)k * 300;
+            tx.sc_f[k] = fc * 47 / 16;                   /* ~ 2 pi fc / FS, Q14 (2.92 = 2 pi 16384 / FS) */
+        }
+        tx.sc_ratet = tx_rnd(40, 700);                   /* stick-slips a second */
+        if ((tx_rand() % 100u) < (uint32_t)(15 + motion / 3)) {   /* this one screeches */
+            tx.sc_sq = 1;
+            tx.sc_sqp = (int32_t)(tx.sc_f[1] * 16 / 47) * 64;      /* (Hz, not the pitch: kept as Hz x 64) */
+        } else
+            tx.sc_sq = 0;
+    }
+    tx.sc_pr += (prt - tx.sc_pr) >> 3;
+    tx.sc_rate += (tx.sc_ratet + tx_rnd(-60, 60) - tx.sc_rate) >> 4;   /* the hand never steady */
+    if (tx.sc_rate < 20)
+        tx.sc_rate = 20;
+    tx.sc_inc = (uint32_t)tx.sc_rate * 97355u;           /* Hz -> phase a sample (2^32 / FS) */
+    if (tx.sc_sq)
+        tx.sc_sqp += tx_rnd(-200, 200);
+    tx.sc_sqa += ((tx.sc_sq ? tx.sc_pr : 0) - tx.sc_sqa) >> 5;
+    for (i = 0; i < n; i++) {
+        uint32_t ph = tx.sc_ph, c;
+        int32_t e = ((int32_t)tx_rand() >> 20) * (tx.sc_pr >> 9) >> 6, sq, sum[2] = {0, 0};   /* friction grain */
+        tx.sc_ph += tx.sc_inc + (tx_rand() >> 22) * (uint32_t)tx.sc_rate;   /* jittered */
+        if (tx.sc_ph < ph)                               /* a slip: a kick */
+            e += (tx.sc_pr * (int32_t)(16 + (tx_rand() >> 28))) >> 4;
+        for (k = 0; k < 4u; k++) {                       /* the modes ring (SVF band-pass, Q ~ 40) */
+            int32_t hp = e - tx.sc_lp[k] - ((tx.sc_bp[k] * 410) >> 14);
+            tx.sc_bp[k] = ab_clamp(tx.sc_bp[k] + ((tx.sc_f[k] * hp) >> 14), -98304, 98304);
+            tx.sc_lp[k] = ab_clamp(tx.sc_lp[k] + ((tx.sc_f[k] * tx.sc_bp[k]) >> 14), -98304, 98304);
+            sum[k & 1u] += tx.sc_bp[k] >> 2;
+        }
+        sq = (tx_sin(tx.sc_sqph) * tx.sc_sqa) >> 15;     /* the screech */
+        tx.sc_sqph += (uint32_t)(tx.sc_sqp >> 6) * 97355u;
+        for (c = 0; c < 2u; c++) {
+            int32_t x = sum[c] + (sum[c ^ 1u] >> 1) + sq, y;
+            y = ab_softclip(x * 2);
+            tx.lp[c][0] += ((y - tx.lp[c][0]) * ok) >> 14;
+            y = (tx.lp[c][0] * TX_G(i)) >> 15;
+            (c ? br : bl)[i] += (y * 3) >> 2;
+        }
+    }
+}
+
+/* MOTOR */
+static void tx_motor(int32_t *bl, int32_t *br, uint32_t n, int32_t motion, int32_t ok, int32_t g0, int32_t g1)
+{
+    uint32_t i, inc, keyed = tx_keyed();
+    int32_t gk = tx_lpk(112);
+    if (keyed) {                                         /* on a key: the speed is the note, running */
+        tx.mo_pt = (int32_t)ab.note * 64;
+        tx.mo_state = 0;
+    } else if (!tx.mo_ev--) {                            /* free: the trigger, the load */
+        uint32_t r = tx_rand() % 100u;
+        tx.mo_ev = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(400), (int32_t)TX_BLK_MS(4200 - motion * 36));
+        if (tx.mo_state == 1u || !tx.mo_pt) {            /* off -> on: spins up */
+            tx.mo_state = 0;
+            tx.mo_pt = tx_rnd(45, 56) * 64;              /* 110 .. 208 Hz */
+        } else if (r < 18u) {                            /* let go: spins down */
+            tx.mo_state = 1;
+            tx.mo_ev = (uint32_t)tx_rnd((int32_t)TX_BLK_MS(900), (int32_t)TX_BLK_MS(2500));
+        } else if (r < 65u)                              /* pressed into the work: it bogs down and grinds */
+            tx.mo_loadt = tx_rnd(14000, 32767);
+        else
+            tx.mo_loadt = 0;
+    }
+    tx.mo_load += (tx.mo_loadt - tx.mo_load) >> 4;
+    {
+        int32_t tgt = tx.mo_state == 1u ? 0 : 32767;     /* spin: quick up, slow down */
+        tx.mo_amp += (tgt - tx.mo_amp) >> (tgt > tx.mo_amp ? 5 : 8);
+    }
+    if (!tx.mo_p)
+        tx.mo_p = tx.mo_pt;
+    tx.mo_p += (tx.mo_pt - (tx.mo_load * 7 >> 9) - (32767 - tx.mo_amp) / 20 - tx.mo_p) >> 4;   /* load: -7 st */
+    tx.mo_rat += (tx_rnd(-4000, 4000) - (tx.mo_rat >> 3));
+    inc = ab_pitch_inc(ab_clamp(tx.mo_p, 12 * 64, 100 * 64));
+    for (i = 0; i < n; i++) {
+        uint32_t ph = tx.mo_ph, c;
+        int32_t w = (int32_t)tx_rand() >> 16, x, s, b, rat, hp;
+        tx.mo_ph += inc;
+        s = (tx_sin(ph) >> 1) + (tx_sin(ph * 2u) * 10 >> 5) + (tx_sin(ph * 3u) >> 2);   /* the motor's hum */
+        b = tx_sin(ph * 12u);                            /* the brushes: a raspy buzz, 12 per turn */
+        b = ((b > 0 ? 20000 : -20000) * (16384 + (w >> 2))) >> 15;
+        x = s + (b >> 1) + ((tx_sin(ph * 19u) * (6000 + (tx.mo_load >> 2))) >> 15);   /* + the gear's whine */
+        rat = tx_sin(ph >> 1);                           /* a loose part: once every other turn */
+        rat = rat > 26000 ? (rat - 26000) * 5 + (tx.mo_rat >> 4) : 0;
+        x += rat;
+        hp = w - tx.mo_bl - (tx.mo_bb >> 1);             /* grinding: bright noise when it is loaded */
+        tx.mo_bb = ab_clamp(tx.mo_bb + ((gk * hp) >> 14), -65535, 65535);
+        tx.mo_bl = ab_clamp(tx.mo_bl + ((gk * tx.mo_bb) >> 14), -65535, 65535);
+        x += (tx.mo_bb * (tx.mo_load >> 1)) >> 14;
+        x = (x * (tx.mo_amp >> 1)) >> 14;
+        for (c = 0; c < 2u; c++) {
+            int32_t y = ab_softclip(c ? x : x + (w >> 4));
+            tx.lp[c][0] += ((y - tx.lp[c][0]) * ok) >> 14;
+            y = (tx.lp[c][0] * TX_G(i)) >> 15;
+            (c ? br : bl)[i] += y >> 1;
+        }
+    }
+}
+
 /* TEXTURE into bl / br */
 static __attribute__((noinline)) void tx_render(int32_t *bl, int32_t *br, uint32_t n)
 {
@@ -427,6 +556,10 @@ static __attribute__((noinline)) void tx_render(int32_t *bl, int32_t *br, uint32
         tx_cable(bl, br, n, motion, tone, ok, g0, g1);
     else if (type == TX_STATIC)
         tx_static(bl, br, n, motion, tone, ok, g0, g1);
+    else if (type == TX_SCRAPE)
+        tx_scrape(bl, br, n, motion, tone, ok, g0, g1);
+    else if (type == TX_MOTOR)
+        tx_motor(bl, br, n, motion, ok, g0, g1);
     else {                                               /* SHRED */
         for (i = 0; i < n; i++) {
             int32_t w = (int32_t)tx_rand() >> 16, x, e, y;
