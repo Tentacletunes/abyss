@@ -1,5 +1,5 @@
 {
-  "what": "An experimental noise synth inspired by the APTBS x Death By Audio Synthesizer: cross-modulating oscillators, six noise types, eight textures (amp feedback, howl, hum, bad cable, radio static, scrape, motor, shred), a no-input LOOP, drives, PT2399-style delays, reverb, master tape. 30 sounds.",
+  "what": "An experimental noise synth inspired by the APTBS x Death By Audio Synthesizer: cross-modulating oscillators, noise, eight textures (amp feedback, howl, hum, bad cable, radio static, scrape, motor, shred), a no-input LOOP, delays, reverb, master tape, USB audio. 30 sounds.",
   "author": "Tentacle",
   "kinds": [
     "synth"

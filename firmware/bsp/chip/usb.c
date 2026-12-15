@@ -411,15 +411,42 @@ static uint32_t midi_out_room(void)                  /* free slots in the out ri
     7, 5, 0x83, 2, 64, 0, 0,                               /* EP3 IN bulk */
 #define CDC_LEN 66                                         /* with its IAD */
 #define BCD_LO(cdc) (0x10 * (FELUCCA_UAC + FELUCCA_UAC_48K) + 0x40 * FELUCCA_UAC_OUT + 0x08 * FELUCCA_UAC_AS_FIRST + \
-                     ((cdc) ? 0x01 + 2 * FELUCCA_USB_LAYOUT : 0))
+                     ((cdc) ? 0x01 + 2 * FELUCCA_USB_LAYOUT : BCD_SPLIT))
 #define D_DEV(bcdusb, cls, sub, proto, cdc)                                                          \
     18, 1, (bcdusb) & 0xFF, (bcdusb) >> 8, (cls), (sub), (proto), 64, 0x09, 0x12, FELUCCA_USB_PID & 0xFF, \
     FELUCCA_USB_PID >> 8, BCD_LO(cdc), 0x03, 1, 2, 0, 1
 
 /* without the console (FELUCCA_CDC=0, or usb_cdc_on = 0): class 0, no IAD, as a plain USB-MIDI / audio device */
-#define CFG_LEN_PLAIN (9 + AUD_LEN)
+/* FELUCCA_UAC_SPLIT=1 (NYMA, with FELUCCA_UAC, not _OUT; the plain layout): audio and MIDI as two functions, each with
+ * its own audio control interface: IF 0 AC (its collection: IF 1), IF 1 the audio stream, IF 2 AC (IF 3), IF 3 MIDI.
+ * macOS 15 (usbaudiod, discoverAudioControlInterfaceServices) opens the audio control interface exclusively and
+ * fails when the MIDI driver holds it: one AC for both and no audio device ever appears, MIDI working. */
+#ifndef FELUCCA_UAC_SPLIT
+#define FELUCCA_UAC_SPLIT 0
+#endif
+#if FELUCCA_UAC_SPLIT && (!FELUCCA_UAC || FELUCCA_UAC_OUT)
+#error "FELUCCA_UAC_SPLIT: with FELUCCA_UAC, without FELUCCA_UAC_OUT"
+#endif
+#if FELUCCA_UAC_SPLIT
+#define D_ACA(a)                                                                                     \
+    9, 4, (a), 0, 0, 1, 1, 0, 0,                                                                     \
+    9, 0x24, 1, 0x00, 0x01, 30, 0, 1, (a) + 1,             /* AC header 1.00: the audio stream alone */ \
+    12, 0x24, 2, 1, 0x03, 0x06, 0, 2, 0x03, 0x00, 0, 0,    /* input terminal 1: line, 2 ch (L R) */      \
+    9, 0x24, 3, 2, 0x01, 0x01, 0, 1, 0,                    /* output terminal 2: USB streaming, from 1 */
+#define D_ACM(a) 9, 4, (a), 0, 0, 1, 1, 0, 0, 9, 0x24, 1, 0x00, 0x01, 9, 0, 1, (a) + 1,   /* AC: MIDI alone */
+#define AUD_LEN_PLAIN (39 + 41 + FMT_LEN + 18 + 74)
+#define AUD_NIF_PLAIN 4
+#define D_AUDIO_PLAIN D_ACA(0) D_AS(1) D_ACM(2) D_MIDI(3)
+#define BCD_SPLIT 0x04                                     /* (bcdDevice: a layout of its own) */
+#else
+#define AUD_LEN_PLAIN AUD_LEN
+#define AUD_NIF_PLAIN AUD_NIF
+#define D_AUDIO_PLAIN D_AUDIO(0)
+#define BCD_SPLIT 0
+#endif
+#define CFG_LEN_PLAIN (9 + AUD_LEN_PLAIN)
 static const uint8_t DEV_DESC_PLAIN[18] = {D_DEV(0x0110, 0, 0, 0, 0)};
-static const uint8_t CFG_DESC_PLAIN[] = {D_CFG(CFG_LEN_PLAIN, AUD_NIF), D_AUDIO(0)};
+static const uint8_t CFG_DESC_PLAIN[] = {D_CFG(CFG_LEN_PLAIN, AUD_NIF_PLAIN), D_AUDIO_PLAIN};
 typedef char cfg_plain_len_ok[sizeof CFG_DESC_PLAIN == CFG_LEN_PLAIN ? 1 : -1];
 #if FELUCCA_CDC
 #define CFG_LEN (9 + 8 + AUD_LEN + CDC_LEN)
@@ -459,7 +486,11 @@ static uint8_t usb_cdc_on = FELUCCA_CDC_DEFAULT != 0;      /* the console is pre
 #define USB_CDC_ON 0
 #define AUD_IF 0u
 #endif
+#if FELUCCA_UAC_SPLIT
+#define UAC_AS_IF (USB_CDC_ON ? AUD_IF_CDC + 2u : 1u)   /* (split: the stream is IF 1) */
+#else
 #define UAC_AS_IF (AUD_IF + 2u)
+#endif
 #define UAC_ASO_IF (AUD_IF + 3u)            /* the output stream (FELUCCA_UAC_OUT) */
 static const uint8_t STR0[4] = {4, 3, 0x09, 0x04};
 static const uint8_t STR1[] = {42, 3, 'H', 0, 0xFC, 0, 'g', 0, 'e', 0, 'l', 0, 't', 0, 'o', 0, 'n', 0, ' ', 0, 'I', 0,

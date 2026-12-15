@@ -3,10 +3,18 @@
  *
  * Boot: watchdog, boot-loop guard (two boots in a row that never reach the main loop's healthy point at 2 s
  * drop into UBOOT, so a broken build can always be replaced), RAM sections, hardware guards; then the LCD,
- * keys (TIMER5, 10 kHz), audio (ALNK0 half-buffer interrupt) and USB (MIDI, serial console, the update entry). */
+ * keys (TIMER5, 10 kHz), audio (ALNK0 half-buffer interrupt) and USB (MIDI, USB audio, the update entry). */
 #include <stdint.h>
 #define FELUCCA_CDC 1                         /* USB serial: a status line (CPU load) every second */
 #define FELUCCA_OTA 1                         /* the installer can replace ABYSS over USB-MIDI */
+#define FELUCCA_UAC 1                         /* v1.4, from NYMA: USB audio - a computer records ABYSS over the cable */
+#define FELUCCA_UAC_48K 1                     /* (16-bit stereo, 44.1 or 48 kHz: uac_fir.h), the output as it plays */
+#define FELUCCA_UAC_DEEP 1                    /* a half more in hand (a render may take most of its time) */
+#define FELUCCA_UAC_SPLIT 1                   /* audio and MIDI as two functions, each its own audio control interface
+                                               * (macOS 15: usbaudiod can't open one the MIDI driver holds) */
+#define FELUCCA_CDC_DEFAULT 0                 /* (macOS 13-15: with the console shown, Apple's CDC driver takes the
+                                               * device and the audio never appears: plain audio + MIDI) */
+#define HALF_FRAMES 128u                       /* 2.9 ms a half buffer (the audio below; usb.c sizes its ring by it) */
 #ifndef ABYSS_BUILD
 #define ABYSS_BUILD "dev"
 #endif
@@ -56,7 +64,6 @@ static uint32_t boots_ok;
 static uint8_t blog_main;
 
 /* ---------------------------------------------------------------- audio --- */
-#define HALF_FRAMES 128u                       /* 2.9 ms a half buffer */
 #define HALF_WORDS (HALF_FRAMES * 2u)
 #define OUT_SHIFT 7                            /* Q15 -> the codec's 24-bit word, -6 dBFS ceiling (as Felucca) */
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
@@ -76,11 +83,13 @@ void fm1_alnk0_irq(void)
     if (p & FM1_AUDIO_HALF) {
         uint32_t half = fm1_audio_free_half(), b, i, us;
         int32_t *o = &abuf[half * HALF_WORDS];
+        uac_render_start();                    /* USB audio: is a computer reading? */
         for (b = 0; b < HALF_FRAMES; b += AB_BLOCK) {
             int32_t *q = o + 2u * b;
             dsp_render(q, AB_BLOCK);
             for (i = 0; i < 2u * AB_BLOCK; i++)
                 q[i] *= 1 << OUT_SHIFT;
+            uac_tap(q, AB_BLOCK);              /* (to USB as it goes out: after MASTER and the fades) */
         }
         fm1_audio_ack_half();
         audio_halves++;
@@ -106,7 +115,7 @@ static void audio_init(void)
 /* ---------------------------------------------------------------- 10 kHz tick --- */
 void fm1_timer5_irq(void)                      /* prio 4, above the audio (3): the key scan never waits */
 {
-    static uint32_t sub, last, acc, owed;
+    static uint32_t sub, last, acc, owed, uowed;
     uint32_t t0 = fm1_ticks();
     fm1_timer5_ack();
     fm1_input_tick();
@@ -119,16 +128,21 @@ void fm1_timer5_irq(void)                      /* prio 4, above the audio (3): t
     if (++sub == 5u) {
         sub = 0;
         owed = 1;                              /* 2 kHz: USB */
+        uowed = 1;
     }
     if (sub == 2u)
         uart_midi_poll();                      /* 2 kHz, also during the audio: TRS MIDI IN */
-    if (in_audio) {                            /* nested in the render: USB waits for the next tick */
+    if (in_audio) {                            /* nested in the render: USB waits for the next tick, */
+        if (uowed) {                           /* but for USB audio's packets: one each ms, whatever renders */
+            uowed = 0;
+            uac_service();
+        }
         t5_nested += fm1_ticks() - t0;
         return;
     }
     if (owed) {
-        owed = 0;
-        usb_poll();
+        owed = uowed = 0;
+        usb_poll();                            /* (USB audio's packets too) */
     }
 }
 extern void isr_timer5(void);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4
+- USB audio (from NYMA): the FM-1 shows up on a computer as an audio input, ABYSS FM-1, next to its MIDI port (class
+  compliant, no driver; 16-bit stereo, 44.1 or 48 kHz). It carries exactly what the FM-1 plays, after MASTER.
+  Audio and MIDI are two USB functions (macOS 15 needs that); the USB serial console is no longer shown.
+
 ## 1.3
 - TEXTURE (page after NOISE): a second, stereo noise source with eight types: FEEDBACK (a guitar amp howling,
   tuned against a live feedback recording; follows the note held), SHRED, HOWL, HUM, CABLE (also cuts the whole

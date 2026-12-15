@@ -19,7 +19,7 @@
 
 ## About
 
-**Version 1.3** — TEXTURE, a second noise source with eight types (FEEDBACK, SHRED, HOWL, HUM, CABLE, STATIC, SCRAPE, MOTOR); LOOP, the output fed back into its own input like a no-input mixer; MASTER TAPE at the very end (saturate, wobble, wear, damage); a MIX page; nine new presets. Since 1.2: a blank INIT preset; new neon screens (a live picture on every page, a living scene for every preset), a big REVERB with FREEZE and SHIMMER, the effects in any order, every parameter on its own MIDI CC with CC OUT; up to four voices with spread and glide, MIDI clock sync for the LFOs and delays, TRS and USB
+**Version 1.4** — USB audio: record ABYSS straight into a computer over the USB cable, no driver needed. **1.3** — TEXTURE, a second noise source with eight types (FEEDBACK, SHRED, HOWL, HUM, CABLE, STATIC, SCRAPE, MOTOR); LOOP, the output fed back into its own input like a no-input mixer; MASTER TAPE at the very end (saturate, wobble, wear, damage); a MIX page; nine new presets. Since 1.2: a blank INIT preset; new neon screens (a live picture on every page, a living scene for every preset), a big REVERB with FREEZE and SHIMMER, the effects in any order, every parameter on its own MIDI CC with CC OUT; up to four voices with spread and glide, MIDI clock sync for the LFOs and delays, TRS and USB
 MIDI (CCs, pitch bend, program change, sustain, velocity), stereo WIDTH, the envelope as a modulator, the last sound
 remembered over a power-off; three oscillators with FM, cross mod, ring mod, hard sync and CHAOS; six noise types;
 filter (LP/BP/HP), envelope, two LFOs and a random sample-and-hold; six drive types; two PT2399-style feedback
@@ -145,6 +145,13 @@ so a DAW can record the moves.
 | 70–74 | drive, resonance, release, attack, cutoff | 75–78 | noise level, type, chaos, mix | 102–105 | DELAY 1 time, feedback, wobble, pan |
 | 79–82 | FM, X-mod, ring, sync | 110–112 | X-feedback, delay tone, routing | 106–109 | DELAY 2 time, feedback, wobble, pan |
 | 113–118 | REVERB size, tone, mod, mix, shimmer, FX order | 35–40 | MIX OSC; TEXTURE type, motion, tone, level; LOOP | 41–44 | TAPE saturate, wobble, wear, damage |
+
+## USB audio
+
+Connect the FM-1 to a computer with a USB cable: next to its MIDI port it shows up as an audio input, **ABYSS FM-1**
+(class compliant: no driver on macOS, Windows, Linux or iPad). Pick it as the input in your DAW or recorder: 16-bit
+stereo, 44.1 or 48 kHz (the computer chooses; 48 kHz is resampled in the FM-1). It carries exactly what the FM-1 plays,
+after MASTER (the knob sets the recording level too; the loudest it gets is about -6 dBFS, room to spare).
 
 ## Presets
 
